@@ -3,6 +3,7 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   DAY_EVENT_LIMIT,
+  LIBRARY_CHOICE_LIMIT,
   MILESTONE_PAGE_SIZE,
   addPlaySession,
   deletePlaySession,
@@ -105,6 +106,25 @@ describe("getMonthCalendar", () => {
     expect(month.stats).toEqual({ counts: { play_started: 1, ending_reached: 1, completed_100: 0, reviewed: 1, rated: 1, play_session: 2 }, playMinutes: 75 });
   });
 
+  it("월간 플레이 시간은 서로 다른 날의 플레이 기록을 모두 더한다(다른 종류의 기록은 더하지 않는다)", async () => {
+    const [user, g] = [await makeUser(), await makeGames(2)];
+    await seed(user, g[0], "play_session", { on: "2026-11-02", minutes: 30 });
+    await seed(user, g[1], "play_session", { on: "2026-11-09", minutes: 45 });
+    await seed(user, g[0], "play_session", { on: "2026-11-20", minutes: 60 });
+    await seed(user, g[1], "rated", { on: "2026-11-09" });
+    await seed(user, g[1], "play_session", { on: "2026-12-01", minutes: 500 }); // 다음 달
+    expect((await getMonthCalendar(pool, user, 2026, 11)).stats.playMinutes).toBe(135);
+  });
+
+  it("알 수 없는 종류는 걸러 낸다. 남는 종류가 없으면 필터 없음으로 읽는다", async () => {
+    const [user, g] = [await makeUser(), await makeGames(2)];
+    await seed(user, g[0], "ending_reached", { on: "2026-11-03" });
+    await seed(user, g[1], "rated", { on: "2026-11-05" });
+    const bogus = "no_such_type" as never;
+    expect((await getMonthCalendar(pool, user, 2026, 11, [bogus])).days).toEqual({ "2026-11-03": { ending_reached: 1 }, "2026-11-05": { rated: 1 } });
+    expect((await getMonthCalendar(pool, user, 2026, 11, [bogus, "rated"])).days).toEqual({ "2026-11-05": { rated: 1 } });
+  });
+
   it("기록이 없는 달은 비어 있고 통계는 0이다", async () => {
     const user = await makeUser();
     expect(await getMonthCalendar(pool, user, 2026, 2)).toEqual({
@@ -193,6 +213,16 @@ describe("getDayEvents", () => {
     expect(await types([])).toEqual(["ending_reached", "play_session", "rated"]);
   });
 
+  it("알 수 없는 종류는 걸러 낸다. 남는 종류가 없으면 필터 없음으로 읽는다", async () => {
+    const [user, g] = [await makeUser(), await makeGames(2)];
+    await seed(user, g[0], "ending_reached", { on: "2026-11-08" });
+    await seed(user, g[1], "rated", { on: "2026-11-08" });
+    const types = async (filter: CalendarEventType[]) => (await getDayEvents(pool, user, "2026-11-08", filter)).map((e) => e.type).sort();
+    const bogus = "no_such_type" as never;
+    expect(await types([bogus])).toEqual(["ending_reached", "rated"]);
+    expect(await types([bogus, "rated"])).toEqual(["rated"]);
+  });
+
   it("다른 사용자의 기록은 공개여도 내 일별 목록에 섞이지 않는다", async () => {
     const [me, other, game] = [await makeUser(), await makeUser(), await makeGame()];
     await seed(other, game, "ending_reached", { on: "2026-11-08", isPublic: true });
@@ -230,6 +260,15 @@ describe("getYearOverview", () => {
     await seed(user, g[6], "ending_reached", { on: "2027-01-01" });
     await seed(user, g[7], "library_added", { on: "2026-06-15" });
     expect(await getYearOverview(pool, user, 2026)).toEqual([3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
+  });
+
+  it("알 수 없는 종류는 걸러 낸다. 남는 종류가 없으면 필터 없음으로 읽는다", async () => {
+    const [user, g] = [await makeUser(), await makeGames(2)];
+    await seed(user, g[0], "ending_reached", { on: "2026-03-10" });
+    await seed(user, g[1], "rated", { on: "2026-04-11" });
+    const bogus = "no_such_type" as never;
+    expect(await getYearOverview(pool, user, 2026, [bogus])).toEqual([0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(await getYearOverview(pool, user, 2026, [bogus, "rated"])).toEqual([0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
 
   it("기록이 없는 해는 열두 칸이 모두 0이다", async () => {
@@ -304,6 +343,13 @@ describe("listMilestones", () => {
     expect(await ids({ from: "2026-10-02", to: "2026-11-04" })).toEqual([]);
   });
 
+  it("엔딩·100%가 아닌 종류는 걸러 낸다. 남는 종류가 없으면 둘 다 읽는다", async () => {
+    const { user, expected } = await setup();
+    const ids = async (types: unknown[]) => (await listMilestones(pool, user, { ...range, types: types as never })).items.map((i) => i.id);
+    expect(await ids(["rated"])).toEqual(expected.map((i) => i.id)); // 이 사용자에게는 같은 날 `rated`도 있지만 나오지 않는다
+    expect(await ids(["rated", "completed_100"])).toEqual(expected.filter((i) => i.type === "completed_100").map((i) => i.id));
+  });
+
   it("시작일이 종료일보다 늦으면 빈 목록이다", async () => {
     const { user } = await setup();
     expect(await listMilestones(pool, user, { from: "2026-12-31", to: "2026-01-01" })).toEqual({ items: [], nextCursor: null });
@@ -317,6 +363,19 @@ describe("listMilestones", () => {
       const page = await listMilestones(pool, user, { ...range, limit: 2, cursor });
       expect(page.items.map((i) => i.id), cursor.slice(0, 20)).toEqual(first);
     }
+  });
+
+  it("올바른 날짜·id 뒤에 값을 덧붙여 200자를 넘긴 커서는 첫 쪽으로 본다", async () => {
+    const { user, expected } = await setup();
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const [at, ...rest] = expected;
+    const short = encode([at.on, at.id, "x"]);
+    const padded = encode([at.on, at.id, "x".repeat(300)]);
+    expect(padded.length).toBeGreaterThan(200);
+    expect(short.length).toBeLessThanOrEqual(200);
+    const idsAfter = async (cursor: string) => (await listMilestones(pool, user, { ...range, cursor })).items.map((i) => i.id);
+    expect(await idsAfter(short)).toEqual(rest.map((i) => i.id)); // 길이가 한도 안이면 커서로 읽는다(덧붙인 값은 무시)
+    expect(await idsAfter(padded)).toEqual(expected.map((i) => i.id)); // 한도를 넘으면 첫 쪽
   });
 
   it("쪽 크기는 1–100으로 맞추고 기본은 30건이다", async () => {
@@ -457,6 +516,18 @@ describe("listLibraryGameChoices", () => {
       { id: korean, title: "가나다" },
     ]);
     expect(await listLibraryGameChoices(pool, await makeUser())).toEqual([]);
+  });
+
+  it("라이브러리가 상한(500개)보다 커도 이름순 앞쪽 500개만 준다", async () => {
+    const [user, total] = [await makeUser(), LIBRARY_CHOICE_LIMIT + 5];
+    expect(LIBRARY_CHOICE_LIMIT).toBe(500);
+    const slug = `${PREFIX}choice${next()}-`;
+    await admin.query("insert into games (source, slug, title) select 'manual', $1::text || n, 'Choice ' || lpad(n::text, 4, '0') from generate_series(1, $2::int) n", [slug, total]);
+    await admin.query("insert into user_games (user_id, game_id) select $1, id from games where slug like $2", [user.profileId, `${slug}%`]);
+    const choices = await listLibraryGameChoices(pool, user);
+    expect(choices).toHaveLength(LIBRARY_CHOICE_LIMIT);
+    expect(choices[0].title).toBe("Choice 0001");
+    expect(choices[choices.length - 1].title).toBe("Choice 0500");
   });
 });
 

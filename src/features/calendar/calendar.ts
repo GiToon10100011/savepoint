@@ -67,7 +67,8 @@ export async function getMonthCalendar(pool: Pool, user: CalendarUser, year: num
   let playMinutes = 0;
   for (const row of rows) {
     counts[row.event_type] += row.n;
-    if (row.event_type === "play_session") playMinutes += row.minutes;
+    // `minutes`는 플레이 기록에만 있다(제약 `game_play_events_session_fields`). 다른 종류의 합은 항상 0이라 종류를 가르지 않는다.
+    playMinutes += row.minutes;
     if (filter && !filter.includes(row.event_type)) continue;
     (days[row.day] ??= {})[row.event_type] = row.n;
   }
@@ -185,7 +186,6 @@ export type MilestoneQuery = { types?: MilestoneType[]; from: DateKey; to: DateK
  */
 export async function listMilestones(pool: Pool, user: CalendarUser, query: MilestoneQuery): Promise<MilestonePage> {
   assertDate(query.from, query.to);
-  if (query.from > query.to) return { items: [], nextCursor: null };
   const limit = Math.min(Math.max(query.limit ?? MILESTONE_PAGE_SIZE, 1), 100);
   const types = (query.types ?? []).filter((type) => MILESTONE_TYPES.includes(type));
   const cursor = decodeMilestoneCursor(query.cursor);
@@ -239,12 +239,16 @@ export async function addPlaySession(pool: Pool, user: CalendarUser, input: Play
 /** 내가 남긴 플레이 기록을 지운다(파생 이벤트와 남의 기록은 RLS가 막아 지워지지 않는다). 지웠으면 true. */
 export async function deletePlaySession(pool: Pool, user: CalendarUser, eventId: string): Promise<boolean> {
   return runAsUser(pool, user, async (_tx, client) => {
+    // `user_id`·`source` 조건은 삭제 정책(`user_id = app_me() AND source = 'manual'`)과 겹친다. 정책이 틀어져도 남의 기록·파생 이벤트가 지워지지 않게 두는 이중 방어다.
     const { rowCount } = await client.query("delete from game_play_events where id = $1 and user_id = $2 and source = 'manual'", [eventId, user.profileId]);
     return (rowCount ?? 0) > 0;
   });
 }
 
-/** 플레이 기록을 남길 게임을 고르는 목록: 내 라이브러리의 게임을 이름순으로. */
+/** 선택 목록에 담는 게임 수의 상한. 라이브러리가 이보다 크면 이름순 앞쪽 500개만 고를 수 있다(드롭다운이 무한정 길어지지 않게 한 한계). */
+export const LIBRARY_CHOICE_LIMIT = 500;
+
+/** 플레이 기록을 남길 게임을 고르는 목록: 내 라이브러리의 게임을 이름순으로(최대 `LIBRARY_CHOICE_LIMIT`개). */
 export async function listLibraryGameChoices(pool: Pool, user: CalendarUser): Promise<{ id: string; title: string }[]> {
   const { rows } = await runAsUser(pool, user, (_tx, client) =>
     client.query<{ id: string; title: string }>(
@@ -252,8 +256,8 @@ export async function listLibraryGameChoices(pool: Pool, user: CalendarUser): Pr
        from user_games ug join games g on g.id = ug.game_id
        where ug.user_id = $1
        order by lower(coalesce(g.title_ko, g.title)), g.id
-       limit 500`,
-      [user.profileId],
+       limit $2`,
+      [user.profileId, LIBRARY_CHOICE_LIMIT],
     ),
   );
   return rows;
