@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { CALENDAR_EVENT_TYPES } from "@/lib/calendar-events";
-import { dayHref, monthHref, parseDayParams, parseEventTypes, parseMonthParams, parseYearParam, seoulToday, toggleEventType, yearHref } from "@/lib/calendar-route";
+import {
+  dayHref,
+  endingsHref,
+  monthHref,
+  parseDateParam,
+  parseDayParams,
+  parseEventTypes,
+  parseMonthParams,
+  parseYearParam,
+  seoulToday,
+  toggleEventType,
+  yearHref,
+} from "@/lib/calendar-route";
 
 describe("seoulToday", () => {
   it("한국 날짜를 YYYY-MM-DD로 준다", () => {
@@ -85,6 +97,25 @@ describe("toggleEventType", () => {
   });
 });
 
+describe("parseDateParam", () => {
+  it("실제 있는 날짜(1970–2100)만 받는다", () => {
+    expect(parseDateParam("2026-11-08")).toBe("2026-11-08");
+    expect(parseDateParam("1970-01-01")).toBe("1970-01-01");
+    expect(parseDateParam("2100-12-31")).toBe("2100-12-31");
+  });
+
+  it.each([["없는 날짜", "2026-02-30"], ["형식이 다름", "2026/11/08"], ["빈 값", ""], ["범위 밖", "1969-12-31"], ["범위 밖(위)", "2101-01-01"], ["글자", "yesterday"]])("받지 않는다: %s", (_name, value) => {
+    expect(parseDateParam(value)).toBeNull();
+  });
+
+  it("값이 없으면 null이고, 배열이면 첫 값을 본다", () => {
+    expect(parseDateParam(undefined)).toBeNull();
+    expect(parseDateParam(["2026-11-08", "2026-11-09"])).toBe("2026-11-08");
+    expect(parseDateParam(["x", "2026-11-09"])).toBeNull();
+    expect(parseDateParam([])).toBeNull();
+  });
+});
+
 describe("주소 만들기", () => {
   it("월·일은 2자리로, 필터가 없으면 쿼리를 붙이지 않는다", () => {
     expect(yearHref(2026)).toBe("/calendar/2026");
@@ -96,6 +127,19 @@ describe("주소 만들기", () => {
   it("필터가 있으면 정해진 순서로 쿼리에 싣는다", () => {
     expect(monthHref(2026, 11, ["ending_reached", "rated"])).toBe("/calendar/2026/11?types=ending_reached,rated");
     expect(dayHref("2026-11-08", ["reviewed"])).toBe("/calendar/2026/11/08?types=reviewed");
+    expect(yearHref(2026, ["play_session"])).toBe("/calendar/2026?types=play_session");
+  });
+
+  it("엔딩 모아보기 주소는 기간을 항상 싣고, 필터·커서는 있을 때만 싣는다", () => {
+    expect(endingsHref({ from: "2026-01-01", to: "2026-12-31", types: [] })).toBe("/calendar/endings?from=2026-01-01&to=2026-12-31");
+    expect(endingsHref({ from: "2026-01-01", to: "2026-12-31", types: ["completed_100", "ending_reached"] })).toBe(
+      "/calendar/endings?from=2026-01-01&to=2026-12-31&types=completed_100,ending_reached",
+    );
+    expect(endingsHref({ from: "2026-01-01", to: "2026-12-31", types: ["ending_reached"], cursor: "abc_-9" })).toBe(
+      "/calendar/endings?from=2026-01-01&to=2026-12-31&types=ending_reached&cursor=abc_-9",
+    );
+    expect(endingsHref({ from: "2026-01-01", to: "2026-12-31", types: [], cursor: null })).toBe("/calendar/endings?from=2026-01-01&to=2026-12-31");
+    expect(endingsHref({ from: "2026-01-01", to: "2026-12-31", types: [], cursor: "a b&c" })).toContain("&cursor=a%20b%26c");
   });
 
   it("만든 주소는 다시 읽으면 같은 값이다", () => {

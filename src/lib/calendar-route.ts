@@ -1,5 +1,6 @@
 import { daysInMonth, toDateKey, type DateKey } from "./calendar";
 import { CALENDAR_EVENT_TYPES, type CalendarEventType } from "./calendar-events";
+import { isRealDate } from "./keyset";
 
 /**
  * 달력 주소(`/calendar/{YYYY}/{MM}/{DD}?types=…`)를 읽고 만드는 도우미. 주소의 값은 믿지 않는다: 4자리 연도와 2자리 월·일만 받아
@@ -61,6 +62,22 @@ export function toggleEventType(current: CalendarEventType[], type: CalendarEven
 const pad = (n: number) => String(n).padStart(2, "0");
 const query = (types: CalendarEventType[]) => (types.length > 0 ? `?types=${types.join(",")}` : "");
 
-export const yearHref = (year: number) => `/calendar/${year}`;
+export const yearHref = (year: number, types: CalendarEventType[] = []) => `/calendar/${year}${query(types)}`;
 export const monthHref = (year: number, month: number, types: CalendarEventType[] = []) => `/calendar/${year}/${pad(month)}${query(types)}`;
 export const dayHref = (key: DateKey, types: CalendarEventType[] = []) => `/calendar/${key.replaceAll("-", "/")}${query(types)}`;
+
+/** `?from=2026-01-01`처럼 주소에 담긴 날짜. 실제 있는 날짜(1970–2100)만 받고, 아니면 `null`이다. */
+export function parseDateParam(value: string | string[] | undefined): DateKey | null {
+  const text = Array.isArray(value) ? value[0] : value;
+  return text && isRealDate(text) ? text : null;
+}
+
+/** 기간별 엔딩 목록(`/calendar/endings`)의 화면 상태. 모두 주소에 담는다. */
+export type EndingsView = { from: DateKey; to: DateKey; types: CalendarEventType[]; cursor?: string | null };
+
+export function endingsHref({ from, to, types, cursor }: EndingsView): string {
+  const parts = [`from=${from}`, `to=${to}`];
+  if (types.length > 0) parts.push(`types=${types.join(",")}`);
+  if (cursor) parts.push(`cursor=${encodeURIComponent(cursor)}`);
+  return `/calendar/endings?${parts.join("&")}`;
+}
