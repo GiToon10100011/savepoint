@@ -75,7 +75,11 @@ type CalendarGridProps = {
   /** 오늘 날짜. 서버/클라이언트 시간대 차이로 어긋나지 않도록 호출하는 쪽이 정해서 넘긴다. */
   today?: DateKey;
   onSelect?: (key: DateKey) => void;
-  onMonthChange?: (year: number, month: number) => void;
+  /**
+   * 키보드로 다른 달의 칸에 닿으면 불린다. 세 번째 인자는 포커스가 가려던 칸이다(월 이동 버튼에서는 없다).
+   * 이때 이 달력은 포커스를 옮기지 않는다. 그 칸을 보여 주는 달이 받아서 `.focus()`를 부르면 기준 위치(onFocus)도 따라간다.
+   */
+  onMonthChange?: (year: number, month: number, focus?: DateKey) => void;
 };
 
 /**
@@ -87,12 +91,12 @@ export function CalendarGrid({ year, month, events = {}, selected = null, today,
   const weeks = buildMonthGrid(year, month);
   const gridId = useId();
   const gridRef = useRef<HTMLDivElement>(null);
-  const moveFocus = useRef(false);
 
   const inThisMonth = (key: DateKey) => {
     const m = monthOf(key);
     return m.year === year && m.month === month;
   };
+  const moveFocus = useRef(false);
   const [focusKey, setFocusKey] = useState<DateKey>(() => {
     if (selected && inThisMonth(selected)) return selected;
     if (today && inThisMonth(today)) return today;
@@ -111,10 +115,15 @@ export function CalendarGrid({ year, month, events = {}, selected = null, today,
   });
 
   function moveTo(target: DateKey) {
+    const m = monthOf(target);
+    // 다른 달의 칸이면 이 달력은 건드리지 않고 넘긴다. 달 밖의 날짜를 기준 위치로 두면 같은 일(day)로 보정돼, 숨겨 둔 이 화면이
+    // 나중에 다시 나타날 때 엉뚱한 칸이 탭 순서에 남는다. 넘길 곳이 없는 달력(onMonthChange 없음)만 아래처럼 보정해 쓴다.
+    if ((m.year !== year || m.month !== month) && onMonthChange) {
+      onMonthChange(m.year, m.month, target);
+      return;
+    }
     moveFocus.current = true;
     setFocusKey(target);
-    const m = monthOf(target);
-    if ((m.year !== year || m.month !== month) && onMonthChange) onMonthChange(m.year, m.month);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {

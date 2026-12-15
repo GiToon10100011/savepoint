@@ -24,13 +24,14 @@ const GLYPHS: Record<CalendarEventType, ReactNode> = {
 };
 
 /** 글리프 하나. 색은 `--event-*` 토큰이 정하는 보조 수단이다(구분은 모양이 한다). 접근성 이름은 쓰는 쪽의 레이블이 맡는다. */
-export function EventGlyph({ type, className }: { type: CalendarEventType; className?: string }) {
+export function EventGlyph({ type, className, inherit = false }: { type: CalendarEventType; className?: string; inherit?: boolean }) {
   return (
     <svg
       viewBox="0 0 24 24"
       aria-hidden="true"
       className={cn("h-3 w-3 shrink-0", className)}
-      style={{ color: `var(${CALENDAR_EVENT_META[type].cssVar})` }}
+      // `inherit`는 반전 배경(선택된 칩)처럼 이벤트 색이 어울리지 않는 곳에서 글자색을 따른다.
+      style={inherit ? undefined : { color: `var(${CALENDAR_EVENT_META[type].cssVar})` }}
     >
       {GLYPHS[type]}
     </svg>
