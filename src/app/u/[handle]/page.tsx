@@ -63,6 +63,7 @@ async function ProfileContent({ params }: { params: PageProps<"/u/[handle]">["pa
             targetId={profile.id}
             nickname={profile.nickname}
             following={following}
+            align="start"
             signedIn={viewer !== null}
             signInHref={`/auth/sign-in?redirectTo=${encodeURIComponent(`/u/${profile.handle}`)}`}
             refresh

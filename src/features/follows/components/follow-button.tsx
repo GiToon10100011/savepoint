@@ -24,13 +24,15 @@ type Props = {
   signInHref: string;
   /** 저장 뒤 화면을 다시 그린다(팔로워 수가 함께 보이는 프로필에서만). */
   refresh?: boolean;
+  /** 버튼과 실패 안내를 붙이는 쪽. 목록의 오른쪽 끝에서는 `end`(기본), 프로필처럼 왼쪽에 놓을 때는 `start`. */
+  align?: "start" | "end";
 };
 
 /**
  * 팔로우 버튼. 누르는 즉시 바꾸고(낙관적 업데이트) 저장에 실패하면 되돌린 뒤 이유를 알린다. 로그인하지 않았으면 로그인으로 가는
  * 링크다. 호출하는 쪽은 `key`를 바꾸지 않는다: 다시 만들면 키보드 초점이 사라진다.
  */
-export function FollowButton({ targetId, nickname, following, signedIn, signInHref, refresh }: Props) {
+export function FollowButton({ targetId, nickname, following, signedIn, signInHref, refresh, align = "end" }: Props) {
   const [fromServer, setFromServer] = useState(following);
   const [confirmed, setConfirmed] = useState(following);
   const [view, setOptimistic] = useOptimistic<boolean, boolean>(confirmed, (_current, next) => next);
@@ -74,13 +76,13 @@ export function FollowButton({ targetId, nickname, following, signedIn, signInHr
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className={`flex flex-col gap-1 ${align === "end" ? "items-end" : "items-start"}`}>
       <Button variant={view ? "secondary" : "primary"} size="sm" aria-busy={pending} onClick={toggle} className="shrink-0">
         {name}
         {view ? "팔로잉" : "팔로우"}
       </Button>
       {error ? (
-        <p role="alert" className="type-body-sm text-right">
+        <p role="alert" className={`type-body-sm ${align === "end" ? "max-w-36 text-right" : ""}`}>
           {MESSAGES[error]}{" "}
           {error === "unauthenticated" ? (
             <Link href={signInHref} className="font-semibold underline underline-offset-4">

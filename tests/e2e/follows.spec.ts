@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { acquireAuthLock, cleanupTestUsers, newTestUser, signUp } from "./helpers/auth";
-import { cleanupCatalogFixtures, createGameFixture, createReviewFixtures } from "./helpers/catalog";
+import { cleanupCatalogFixtures, createGameFixture, createReviewFixtures, deleteProfileByHandle } from "./helpers/catalog";
 
 // 실제 Neon Auth·DB(dev 브랜치)를 쓴다. 이 파일이 만든 계정·게임·기록은 끝난 뒤 지운다.
 test.afterAll(async () => {
@@ -129,6 +129,30 @@ test("팔로우 → 수·목록 → 언팔로우", async ({ page }) => {
     await expect(people(page, "팔로잉 목록").getByRole("button")).toHaveAttribute("aria-busy", "false");
     await page.reload();
     await expect(main(page)).toContainText("아직 팔로우한 사람이 없어요.");
+  });
+
+  await test.step("좁은 화면에서 팔로우가 실패해도 목록과 프로필의 배치가 유지된다", async () => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const listed = await createTarget();
+    await page.goto(`/search?tab=users&q=${listed.handle}`);
+    const row = people(page, "유저 목록");
+    const follow = row.getByRole("button", { name: `${listed.nickname} 팔로우` });
+    await expect(follow).toBeEnabled();
+    await deleteProfileByHandle(listed.handle);
+    await follow.click();
+    await expect(row.getByRole("alert")).toContainText("없는 사용자예요");
+    const name = await row.getByRole("link", { name: listed.nickname, exact: true }).locator("..").boundingBox();
+    expect(name!.width).toBeGreaterThanOrEqual(100);
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(160);
+
+    const viewed = await createTarget();
+    await page.goto(`/u/${viewed.handle}`);
+    const button = main(page).getByRole("button", { name: `${viewed.nickname} 팔로우` });
+    const before = (await button.boundingBox())!;
+    await deleteProfileByHandle(viewed.handle);
+    await button.click();
+    await expect(main(page).getByRole("alert")).toContainText("없는 사용자예요");
+    expect((await button.boundingBox())!.x).toBeCloseTo(before.x, 0);
   });
 });
 
