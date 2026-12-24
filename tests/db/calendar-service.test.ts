@@ -531,31 +531,81 @@ describe("listLibraryGameChoices", () => {
   });
 });
 
-describe("라이브러리 제거와 겹친 플레이 기록", () => {
+/** `user`의 트랜잭션이 `sql`을 실행해 잠금을 쥔 동안 `run`을 시작하고, `run`이 그 잠금을 기다리는 것을 확인한 뒤 커밋한다. */
+async function whileHolding(user: Awaited<ReturnType<typeof makeUser>>, sql: string, params: unknown[], run: () => Promise<unknown>) {
+  let running: Promise<unknown> = Promise.resolve();
+  let waited = false;
+  await runAsUser(pool, user, async (_tx, client) => {
+    await client.query(sql, params);
+    let settled = false;
+    running = run().then(
+      (value) => value,
+      (error: unknown) => error,
+    );
+    void running.then(() => (settled = true));
+    // 먼저 끝나 버리면(잠금을 기다리지 않으면) 바로 빠져나와 `waited`가 false로 남는다.
+    const pid = (await client.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0].pid;
+    for (const deadline = Date.now() + 20_000; !waited && !settled && Date.now() < deadline; ) {
+      const blocked = await admin.query("select 1 from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))", [pid]);
+      waited = (blocked.rowCount ?? 0) > 0;
+      if (!waited) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  });
+  return { waited, result: await running };
+}
+
+describe("라이브러리 변경과 겹친 쓰기", () => {
   it("제거가 커밋되기 전에 들어온 기록은 제거를 기다렸다가 거절된다(남는 기록이 없다)", async () => {
     const [user, game] = [await makeUser(), await makeGame()];
     await enter(user, game);
-    let saving: Promise<unknown> = Promise.resolve();
-    let waited = false;
-    await runAsUser(pool, user, async (_tx, client) => {
-      await client.query("delete from user_games where user_id = $1 and game_id = $2", [user.profileId, game]);
-      saving = addPlaySession(pool, user, { gameId: game, date: "2026-11-08", minutes: 30, note: null }).then(
-        () => "saved",
-        (error: unknown) => error,
-      );
-      // 저장이 이 삭제의 잠금을 실제로 기다리는 것을 확인한 뒤에 커밋한다. 먼저 끝나 버리면(잠금이 없으면) 바로 빠져나와 실패한다.
-      const pid = (await client.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0].pid;
-      let settled = false;
-      void saving.then(() => (settled = true));
-      for (const deadline = Date.now() + 20_000; !waited && !settled && Date.now() < deadline; ) {
-        const blocked = await admin.query("select 1 from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))", [pid]);
-        waited = (blocked.rowCount ?? 0) > 0;
-        if (!waited) await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    });
+    const { waited, result } = await whileHolding(user, "delete from user_games where user_id = $1 and game_id = $2", [user.profileId, game], () =>
+      addPlaySession(pool, user, { gameId: game, date: "2026-11-08", minutes: 30, note: null }),
+    );
     expect(waited).toBe(true);
-    expect(await saving).toBeInstanceOf(NotInLibraryError);
+    expect(result).toBeInstanceOf(NotInLibraryError);
     expect(await eventRows(user, game, "play_session")).toEqual([]);
+  });
+});
+
+/**
+ * `startGameOn`이 라이브러리를 `after`번째로 건드린 직후에 다른 요청(`interfere`)을 끼워 넣는 풀. 그 요청이 잠금에 막히면 오래 기다리지 않고
+ * 이어 간다(막혔다는 것은 끼어들 틈이 없다는 뜻이다). `done`으로 끼어든 요청이 끝나기를 기다린다.
+ */
+function interleaved(after: number, interfere: () => Promise<unknown>) {
+  let seen = 0;
+  let other: Promise<unknown> = Promise.resolve();
+  const wrapped = {
+    connect: async () => {
+      const client = await pool.connect();
+      const query = async (text: unknown, params?: unknown[]) => {
+        const result = await client.query(text as string, params);
+        if (typeof text === "string" && text.includes("user_games") && ++seen === after) {
+          other = interfere();
+          await Promise.race([other, new Promise((resolve) => setTimeout(resolve, 1500))]);
+        }
+        return result;
+      };
+      return { query, release: (error?: Error) => client.release(error) };
+    },
+  } as unknown as typeof pool;
+  return { pool: wrapped, done: () => other };
+}
+
+describe("게임 추가 도중의 다른 요청", () => {
+  it("`이미 있음`을 본 직후에 지워지면 다시 등록한다", async () => {
+    const [user, game] = [await makeUser(), await makeGame()];
+    await enter(user, game);
+    const racing = interleaved(1, () => runAsUser(pool, user, (_t, c) => c.query("delete from user_games where user_id = $1 and game_id = $2", [user.profileId, game])));
+    expect(await startGameOn(racing.pool, user, game, "2026-11-08")).toEqual({ added: true, startedOnSet: true });
+    await racing.done();
+  });
+
+  it("시작일이 있어 건너뛴 뒤에 시작일이 지워져도 엔딩일 충돌로 알리지 않는다", async () => {
+    const [user, game] = [await makeUser(), await makeGame()];
+    await enter(user, game, { started_on: "2026-11-01" });
+    const racing = interleaved(2, () => runAsUser(pool, user, (_t, c) => c.query("update user_games set started_on = null where user_id = $1 and game_id = $2", [user.profileId, game])));
+    expect(await startGameOn(racing.pool, user, game, "2026-11-08")).toEqual({ added: false, startedOnSet: false });
+    await racing.done();
   });
 });
 

@@ -286,16 +286,24 @@ export async function startGameOn(pool: Pool, user: CalendarUser, gameId: string
   assertDate(date);
   return runAsUser(pool, user, async (_tx, client) => {
     try {
-      const inserted = await client.query("insert into user_games (user_id, game_id, started_on) values ($1, $2, $3::date) on conflict (user_id, game_id) do nothing", [user.profileId, gameId, date]);
-      if ((inserted.rowCount ?? 0) > 0) return { added: true, startedOnSet: true };
-      const updated = await client.query(
-        `update user_games set started_on = $3::date
-         where user_id = $1 and game_id = $2 and started_on is null and (cleared_on is null or cleared_on >= $3::date)`,
-        [user.profileId, gameId, date],
-      );
-      if ((updated.rowCount ?? 0) > 0) return { added: false, startedOnSet: true };
-      const { rows } = await client.query<{ empty: boolean }>("select started_on is null as empty from user_games where user_id = $1 and game_id = $2", [user.profileId, gameId]);
-      return { added: false, startedOnSet: false, ...(rows[0]?.empty ? { endedBefore: true as const } : {}) };
+      // 두 번 도는 것은 `이미 있음`을 본 직후에 다른 요청이 지운 경우뿐이다: 다시 등록한다.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const inserted = await client.query("insert into user_games (user_id, game_id, started_on) values ($1, $2, $3::date) on conflict (user_id, game_id) do nothing", [user.profileId, gameId, date]);
+        if ((inserted.rowCount ?? 0) > 0) return { added: true, startedOnSet: true };
+        // 행을 잠그고 읽은 값으로 판정한다. 잠그지 않으면 판정과 갱신 사이에 날짜가 바뀌어 다른 이유를 알리게 된다.
+        const { rows } = await client.query<{ started: boolean; ended_before: boolean }>(
+          `select started_on is not null as started, coalesce(cleared_on < $3::date, false) as ended_before
+           from user_games where user_id = $1 and game_id = $2 for update`,
+          [user.profileId, gameId, date],
+        );
+        const entry = rows[0];
+        if (!entry) continue;
+        if (entry.started) return { added: false, startedOnSet: false };
+        if (entry.ended_before) return { added: false, startedOnSet: false, endedBefore: true };
+        await client.query("update user_games set started_on = $3::date where user_id = $1 and game_id = $2", [user.profileId, gameId, date]);
+        return { added: false, startedOnSet: true };
+      }
+      throw new Error("라이브러리 항목이 계속 바뀌어 게임을 추가하지 못했다");
     } catch (error) {
       if ((error as { code?: string }).code === "23503") throw new GameNotFoundError(); // FK: 없는 게임
       throw error;
