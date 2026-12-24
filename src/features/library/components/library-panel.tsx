@@ -141,7 +141,7 @@ function EntryEditor({ gameId, entry, platforms }: { gameId: string; entry: Libr
   const [removing, startRemoving] = useTransition();
   const [removeError, setRemoveError] = useState<LibraryErrorCode | null>(null);
   function remove() {
-    if (!window.confirm("이 게임을 라이브러리에서 지울까요?\n상태·날짜·진행도·메모와 달력의 플레이 기록은 사라져요. 평가와 리뷰는 그대로 남아요.")) return;
+    if (!window.confirm("이 게임을 라이브러리에서 지울까요?\n상태·날짜·진행도·메모·플랫폼·플레이 시간과 달력의 플레이 기록은 사라져요. 평가와 리뷰는 그대로 남아요.")) return;
     setRemoveError(null);
     startRemoving(async () => {
       try {
