@@ -274,7 +274,7 @@ erDiagram
 | `game_review_likes` | `user_id = me()` 또는 **내가 볼 수 있는 리뷰**의 좋아요(공개였다가 비공개가 된 리뷰의 좋아요 행은 작성자와 누른 본인만 읽는다) | INSERT: `user_id = me()` 그리고 대상이 **내가 볼 수 있는** 리뷰이며 작성자가 `me()`가 아님(자기 리뷰와 볼 수 없는 리뷰는 같은 방식으로 거절돼 비공개 리뷰의 존재가 드러나지 않는다). DELETE: `user_id = me()`. UPDATE 없음 |
 | `user_follows` | 모두 | INSERT·DELETE: `follower_id = me()` (자기 팔로우는 CHECK로 차단) |
 | `user_favorite_companies` | 모두 | `user_id = me()` |
-| `game_play_events` | `is_public OR user_id = me()` | 사용자는 `source = 'manual'`이고 `event_type = 'play_session'`, `user_id = me()`인 행만. 파생 이벤트는 `SECURITY DEFINER` 트리거 함수(고정 `search_path`)만 |
+| `game_play_events` | `(is_public AND event_type <> 'play_session') OR user_id = me()`(플레이 기록의 시간·메모는 본인만) | 사용자는 `source = 'manual'`이고 `event_type = 'play_session'`, `user_id = me()`인 행만. 파생 이벤트는 `SECURITY DEFINER` 트리거 함수(고정 `search_path`)만 |
 
 앱 서버에서도 모든 Server Action마다 세션을 확인하고 소유권을 검사한다. **RLS는 서버 버그에 대비한 두 번째 방어선**이다. 테스트는 사용자 A의 컨텍스트로 B의 행을 수정·삭제할 때 0행 또는 오류가 나는지 확인한다.
 

@@ -354,7 +354,16 @@ describe("공개 범위와 RLS", () => {
     const [user, game] = [await makeUser(), await makeGame()];
     await lib(user, game);
     await session(user, game, { on: "2026-05-01", minutes: 120, note: "보스전" });
-    expect(await one(user, game, "play_session")).toMatchObject({ on: "2026-05-01", minutes: 120, note: "보스전", source: "manual", is_public: true });
+    expect(await one(user, game, "play_session")).toMatchObject({ on: "2026-05-01", minutes: 120, note: "보스전", source: "manual" });
+  });
+
+  it("플레이 기록(시간·메모)은 본인에게만 보인다", async () => {
+    const [alice, bob, game] = [await makeUser(), await makeUser(), await makeGame()];
+    await lib(alice, game);
+    await session(alice, game, { note: "남에게 안 보일 메모" });
+    expect(await visibleTypes(alice, alice, game)).toEqual(["library_added", "play_session"]);
+    expect(await visibleTypes(bob, alice, game)).toEqual(["library_added"]);
+    expect(await visibleTypes(null, alice, game)).toEqual(["library_added"]);
   });
 
   it("라이브러리에 없는 게임에는 플레이 기록을 남길 수 없다", async () => {

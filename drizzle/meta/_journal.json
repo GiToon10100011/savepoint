@@ -50,6 +50,13 @@
       "when": 1797207761767,
       "tag": "0006_calendar_events",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798074656020,
+      "tag": "0007_private_play_sessions",
+      "breakpoints": true
     }
   ]
 }
