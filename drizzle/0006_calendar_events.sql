@@ -178,7 +178,20 @@ REVOKE ALL ON FUNCTION sync_rating_events() FROM PUBLIC;
 REVOKE ALL ON FUNCTION sync_review_events() FROM PUBLIC;
 --> statement-breakpoint
 
--- 기존 기록으로 이벤트를 채운다(트리거를 걸기 전). `ON CONFLICT DO NOTHING`이라 다시 실행해도 안전하다(시험이 이 문장들을 그대로 실행한다).
+-- 트리거를 먼저 걸고 채운다: CREATE TRIGGER의 잠금이 커밋까지 원본 테이블의 쓰기를 막아, 채우는 동안 바뀐 기록을 놓치지 않는다.
+CREATE TRIGGER "user_games_sync_events" AFTER INSERT OR DELETE OR UPDATE OF "started_on", "cleared_on", "perfected_on" ON "user_games"
+	FOR EACH ROW EXECUTE FUNCTION sync_user_game_events();
+--> statement-breakpoint
+
+CREATE TRIGGER "game_ratings_sync_events" AFTER INSERT OR DELETE ON "game_ratings"
+	FOR EACH ROW EXECUTE FUNCTION sync_rating_events();
+--> statement-breakpoint
+
+CREATE TRIGGER "game_reviews_sync_events" AFTER INSERT OR DELETE OR UPDATE OF "visibility" ON "game_reviews"
+	FOR EACH ROW EXECUTE FUNCTION sync_review_events();
+--> statement-breakpoint
+
+-- 기존 기록으로 이벤트를 채운다. `ON CONFLICT DO NOTHING`이라 다시 실행해도 안전하다(시험이 이 문장들을 그대로 실행한다).
 -- backfill: library_added
 INSERT INTO "game_play_events" ("user_id", "game_id", "event_type", "occurred_on", "occurred_at")
 SELECT "user_id", "game_id", 'library_added', ("added_at" AT TIME ZONE 'Asia/Seoul')::date, "added_at" FROM "user_games"
@@ -204,18 +217,6 @@ ON CONFLICT ("user_id", "game_id", "event_type") WHERE "event_type" <> 'play_ses
 INSERT INTO "game_play_events" ("user_id", "game_id", "event_type", "occurred_on", "occurred_at", "is_public")
 SELECT "user_id", "game_id", 'reviewed', ("created_at" AT TIME ZONE 'Asia/Seoul')::date, "created_at", "visibility" = 'public' FROM "game_reviews"
 ON CONFLICT ("user_id", "game_id", "event_type") WHERE "event_type" <> 'play_session' DO NOTHING;
---> statement-breakpoint
-
-CREATE TRIGGER "user_games_sync_events" AFTER INSERT OR DELETE OR UPDATE OF "started_on", "cleared_on", "perfected_on" ON "user_games"
-	FOR EACH ROW EXECUTE FUNCTION sync_user_game_events();
---> statement-breakpoint
-
-CREATE TRIGGER "game_ratings_sync_events" AFTER INSERT OR DELETE ON "game_ratings"
-	FOR EACH ROW EXECUTE FUNCTION sync_rating_events();
---> statement-breakpoint
-
-CREATE TRIGGER "game_reviews_sync_events" AFTER INSERT OR DELETE OR UPDATE OF "visibility" ON "game_reviews"
-	FOR EACH ROW EXECUTE FUNCTION sync_review_events();
 --> statement-breakpoint
 
 -- trigger_owner가 할 수 있는 일은 이벤트 행을 만들고(upsert에 쓰이는 열을 읽고) 날짜·공개 여부를 바꾸고 지우는 것뿐이다. 원본 테이블은 건드리지 않는다.

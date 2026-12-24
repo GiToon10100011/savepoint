@@ -222,6 +222,10 @@ export async function addPlaySession(pool: Pool, user: CalendarUser, input: Play
   assertDate(input.date);
   return runAsUser(pool, user, async (_tx, client) => {
     try {
+      // 라이브러리 행을 잠근다. 동시에 진행 중인 `라이브러리에서 제거`가 있으면 끝나기를 기다렸다가 거절하고, 이쪽이 먼저면 제거가
+      // 기다렸다가 이 기록까지 지운다. 삽입 정책의 `exists`만으로는 커밋 전의 제거를 보지 못해 주인 없는 기록이 남는다.
+      const owned = await client.query("select 1 from user_games where user_id = $1 and game_id = $2 for share", [user.profileId, input.gameId]);
+      if (!owned.rowCount) throw new NotInLibraryError();
       const { rows } = await client.query<{ id: string }>(
         `insert into game_play_events (user_id, game_id, event_type, occurred_on, source, minutes, note)
          values ($1, $2, 'play_session', $3::date, 'manual', $4, $5) returning id`,
@@ -270,6 +274,8 @@ export type StartResult = {
   added: boolean;
   /** 시작일을 이 날짜로 채웠다(이미 시작일이 있거나 엔딩일이 그보다 앞서면 건드리지 않는다). */
   startedOnSet: boolean;
+  /** 시작일은 비어 있지만 엔딩일이 이 날짜보다 앞서 채우지 않았다. */
+  endedBefore?: true;
 };
 
 /**
@@ -287,7 +293,9 @@ export async function startGameOn(pool: Pool, user: CalendarUser, gameId: string
          where user_id = $1 and game_id = $2 and started_on is null and (cleared_on is null or cleared_on >= $3::date)`,
         [user.profileId, gameId, date],
       );
-      return { added: false, startedOnSet: (updated.rowCount ?? 0) > 0 };
+      if ((updated.rowCount ?? 0) > 0) return { added: false, startedOnSet: true };
+      const { rows } = await client.query<{ empty: boolean }>("select started_on is null as empty from user_games where user_id = $1 and game_id = $2", [user.profileId, gameId]);
+      return { added: false, startedOnSet: false, ...(rows[0]?.empty ? { endedBefore: true as const } : {}) };
     } catch (error) {
       if ((error as { code?: string }).code === "23503") throw new GameNotFoundError(); // FK: 없는 게임
       throw error;

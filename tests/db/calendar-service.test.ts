@@ -531,6 +531,24 @@ describe("listLibraryGameChoices", () => {
   });
 });
 
+describe("라이브러리 제거와 겹친 플레이 기록", () => {
+  it("제거가 커밋되기 전에 들어온 기록은 제거를 기다렸다가 거절된다(남는 기록이 없다)", async () => {
+    const [user, game] = [await makeUser(), await makeGame()];
+    await enter(user, game);
+    let saving: Promise<unknown> = Promise.resolve();
+    await runAsUser(pool, user, async (_tx, client) => {
+      await client.query("delete from user_games where user_id = $1 and game_id = $2", [user.profileId, game]);
+      saving = addPlaySession(pool, user, { gameId: game, date: "2026-11-08", minutes: 30, note: null }).then(
+        () => "saved",
+        (error: unknown) => error,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(await saving).toBeInstanceOf(NotInLibraryError);
+    expect(await eventRows(user, game, "play_session")).toEqual([]);
+  });
+});
+
 describe("startGameOn(게임 추가하기)", () => {
   it("라이브러리에 없으면 등록하고 시작일을 채운다. 시작 기록이 그날 생기고 등록 기록은 달력에 나오지 않는다", async () => {
     const [user, game] = [await makeUser(), await makeGame()];
@@ -562,7 +580,7 @@ describe("startGameOn(게임 추가하기)", () => {
     await enter(user, before, { cleared_on: "2026-11-01" });
     await enter(user, same, { cleared_on: "2026-11-08" });
     await enter(user, after, { cleared_on: "2026-11-20" });
-    expect(await startGameOn(pool, user, before, "2026-11-08")).toEqual({ added: false, startedOnSet: false });
+    expect(await startGameOn(pool, user, before, "2026-11-08")).toEqual({ added: false, startedOnSet: false, endedBefore: true });
     expect(await startGameOn(pool, user, same, "2026-11-08")).toEqual({ added: false, startedOnSet: true });
     expect(await startGameOn(pool, user, after, "2026-11-08")).toEqual({ added: false, startedOnSet: true });
     expect((await entry(user, before)).started_on).toBeNull();

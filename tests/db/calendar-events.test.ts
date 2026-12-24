@@ -445,6 +445,11 @@ describe("마이그레이션의 채우기(backfill)", () => {
     expect(backfill).toHaveLength(4);
   });
 
+  it("트리거를 건 뒤에 채운다(채우는 동안 들어온 쓰기를 놓치지 않는다)", () => {
+    const sql = readFileSync("drizzle/0006_calendar_events.sql", "utf8");
+    expect(sql.lastIndexOf("CREATE TRIGGER")).toBeLessThan(sql.indexOf("-- backfill:"));
+  });
+
   it("기존 기록에서 트리거가 만드는 것과 같은 이벤트를 만들고, 다시 실행해도 그대로다(롤백되는 트랜잭션 안에서 시험)", async () => {
     const [user, a, b] = [await makeUser(), await makeGame(), await makeGame()];
     await lib(user, a, { started_on: "2026-05-01", cleared_on: "2026-05-02", perfected_on: "2026-05-03" });

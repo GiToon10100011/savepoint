@@ -18,6 +18,7 @@ function message(result: StartGameResult): { text: string; failed: boolean } {
   if (!result.ok) return { text: FAILURES[result.code], failed: true };
   if (result.added) return { text: "라이브러리에 담고 이 날을 시작일로 남겼어요.", failed: false };
   if (result.startedOnSet) return { text: "이 날을 시작일로 남겼어요.", failed: false };
+  if (result.endedBefore) return { text: "엔딩 달성일보다 늦은 날이라 시작일로 남기지 않았어요.", failed: false };
   return { text: "이미 시작일이 있어서 그대로 뒀어요.", failed: false };
 }
 

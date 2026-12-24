@@ -24,7 +24,7 @@ export type SaveSessionState = {
 } | null;
 
 export type DeleteSessionResult = { ok: true } | { ok: false; code: CalendarErrorCode };
-export type StartGameResult = { ok: true; added: boolean; startedOnSet: boolean } | { ok: false; code: CalendarErrorCode | "future" };
+export type StartGameResult = { ok: true; added: boolean; startedOnSet: boolean; endedBefore?: true } | { ok: false; code: CalendarErrorCode | "future" };
 
 // 클라이언트가 보낸 값은 믿지 않는다: ID는 형식까지 확인한다.
 const deleteInput = z.object({ eventId: z.uuid() });
