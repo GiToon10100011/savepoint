@@ -536,14 +536,24 @@ describe("라이브러리 제거와 겹친 플레이 기록", () => {
     const [user, game] = [await makeUser(), await makeGame()];
     await enter(user, game);
     let saving: Promise<unknown> = Promise.resolve();
+    let waited = false;
     await runAsUser(pool, user, async (_tx, client) => {
       await client.query("delete from user_games where user_id = $1 and game_id = $2", [user.profileId, game]);
       saving = addPlaySession(pool, user, { gameId: game, date: "2026-11-08", minutes: 30, note: null }).then(
         () => "saved",
         (error: unknown) => error,
       );
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      // 저장이 이 삭제의 잠금을 실제로 기다리는 것을 확인한 뒤에 커밋한다. 먼저 끝나 버리면(잠금이 없으면) 바로 빠져나와 실패한다.
+      const pid = (await client.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0].pid;
+      let settled = false;
+      void saving.then(() => (settled = true));
+      for (const deadline = Date.now() + 20_000; !waited && !settled && Date.now() < deadline; ) {
+        const blocked = await admin.query("select 1 from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))", [pid]);
+        waited = (blocked.rowCount ?? 0) > 0;
+        if (!waited) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
     });
+    expect(waited).toBe(true);
     expect(await saving).toBeInstanceOf(NotInLibraryError);
     expect(await eventRows(user, game, "play_session")).toEqual([]);
   });
