@@ -73,11 +73,13 @@ export function parseDateParam(value: string | string[] | undefined): DateKey | 
 }
 
 /** 기간별 엔딩 목록(`/calendar/endings`)의 화면 상태. 모두 주소에 담는다. */
-export type EndingsView = { from: DateKey; to: DateKey; types: CalendarEventType[]; cursor?: string | null };
+export type EndingsView = { from?: DateKey | null; to?: DateKey | null; types: CalendarEventType[]; cursor?: string | null };
 
 export function endingsHref({ from, to, types, cursor }: EndingsView): string {
-  const parts = [`from=${from}`, `to=${to}`];
+  const parts: string[] = [];
+  if (from) parts.push(`from=${from}`);
+  if (to) parts.push(`to=${to}`);
   if (types.length > 0) parts.push(`types=${types.join(",")}`);
   if (cursor) parts.push(`cursor=${encodeURIComponent(cursor)}`);
-  return `/calendar/endings?${parts.join("&")}`;
+  return parts.length > 0 ? `/calendar/endings?${parts.join("&")}` : "/calendar/endings";
 }

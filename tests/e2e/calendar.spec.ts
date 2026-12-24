@@ -133,6 +133,8 @@ test.describe("로그인한 사용자", () => {
       await page.getByRole("button", { name: "기록 남기기" }).click();
       await expect(page.getByText("플레이 시간은 1분 이상이어야 해요.")).toBeVisible();
       await expect(records(page)).toHaveCount(2);
+      // 오류 뒤에도 고른 게임이 남아야 시간만 고쳐 다시 보낼 수 있다.
+      await expect(page.getByLabel("게임", { exact: true }).locator("option:checked")).toHaveText(game.title);
     });
 
     await test.step("월간 달력의 칸 이름·통계·필터에 반영된다(필터는 칸만 줄이고 통계는 그대로다)", async () => {
@@ -231,6 +233,12 @@ test.describe("로그인한 사용자", () => {
       await page.getByLabel("종료일").fill("2026-05-31");
       await page.getByRole("button", { name: "조회" }).click();
       await expect(page).toHaveURL(/from=2026-05-01&to=2026-05-31/);
+      // 종류 필터는 달력 → 엔딩 모아보기 → 그날 보기로 옮겨 가도 남는다.
+      await page.goto("/calendar/2026/05?types=ending_reached");
+      await expect(page.getByRole("navigation", { name: "달력 보기" }).getByRole("link", { name: "엔딩 모아보기" })).toHaveAttribute("href", "/calendar/endings?types=ending_reached");
+      await page.goto("/calendar/endings?from=2026-05-01&to=2026-05-31&types=ending_reached");
+      await expect(page.getByRole("link", { name: /^그날 보기/ })).toHaveAttribute("href", "/calendar/2026/05/20?types=ending_reached");
+      await page.goto("/calendar/endings?from=2026-05-01&to=2026-05-31");
       await page.getByRole("link", { name: /^그날 보기/ }).click();
       await expect(page).toHaveURL(/\/calendar\/2026\/05\/20$/);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("2026년 5월 20일 수요일");
@@ -301,6 +309,22 @@ test.describe("로그인한 사용자", () => {
       await expect(page.getByRole("button", { name: "이번 달" })).toHaveCount(0);
       await expect(cell(page, today)).toBeFocused(slow);
     });
+  });
+
+  test("지원하는 연도의 끝에서는 그 너머의 달로 가지 않는다", async ({ page }) => {
+    const user = newTestUser();
+    await signUp(page, user);
+    await expect(page).not.toHaveURL(/\/auth\/sign-up/);
+    await page.goto("/calendar/1970/01");
+    await waitForReact(page, "[data-date]");
+    await expect(page.getByRole("button", { name: "이전 달" })).toBeDisabled();
+    await cell(page, "1970-01-01").focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowRight"); // 앞의 키가 무시됐다면 1월 2일이다
+    await expect(cell(page, "1970-01-02")).toBeFocused();
+    await expect(page).toHaveURL(/\/calendar\/1970\/01$/);
+    await page.goto("/calendar/2100/12");
+    await expect(page.getByRole("button", { name: "다음 달" })).toBeDisabled();
   });
 
   test("달력 주소가 잘못되면 찾을 수 없다 화면을 보여 준다", async ({ page }) => {

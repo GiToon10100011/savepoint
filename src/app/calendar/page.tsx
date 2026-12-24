@@ -19,8 +19,8 @@ export default function CalendarPage({ searchParams }: PageProps<"/calendar">) {
 /** 달력의 첫 화면은 한국 기준 오늘이 속한 달이다. 종류 필터(`?types=`)는 그대로 가져간다. */
 async function ToCurrentMonth({ searchParams }: Pick<PageProps<"/calendar">, "searchParams">): Promise<never> {
   // 세션을 먼저 읽는다: 로그인하지 않았으면 로그인 뒤 이 주소로 돌아오고, 요청 시점이 정해져 현재 시각도 읽을 수 있다.
-  await requireViewer("/calendar");
-  const { types } = await searchParams;
+  const types = parseEventTypes((await searchParams).types);
+  await requireViewer(types.length > 0 ? `/calendar?types=${types.join(",")}` : "/calendar");
   const { year, month } = parseDateKey(seoulToday());
-  redirect(monthHref(year, month, parseEventTypes(types)));
+  redirect(monthHref(year, month, types));
 }

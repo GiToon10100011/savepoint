@@ -38,7 +38,7 @@ async function EndingsContent({ searchParams }: Pick<PageProps<"/calendar/ending
   const givenTo = parseDateParam(params.to);
 
   // 세션을 먼저 읽는다: 로그인 뒤 같은 기간으로 돌아오고, 요청 시점이 정해져 현재 시각도 읽을 수 있다.
-  const viewer = await requireViewer(givenFrom && givenTo ? endingsHref({ from: givenFrom, to: givenTo, types }) : "/calendar/endings");
+  const viewer = await requireViewer(endingsHref({ from: givenFrom, to: givenTo, types, cursor }));
   const today = parseDateKey(seoulToday());
   // 기간을 정하지 않았으면 올해 1월 1일부터 12월 31일까지다.
   const from = givenFrom ?? `${today.year}-01-01`;
@@ -88,7 +88,7 @@ async function EndingsContent({ searchParams }: Pick<PageProps<"/calendar/ending
                   event={item}
                   dateLabel={formatDayTitle(item.on)}
                   action={
-                    <Link href={dayHref(item.on)} aria-label={`그날 보기, ${item.game.title}, ${formatDayTitle(item.on)}`} className={buttonClasses({ variant: "ghost", size: "sm", className: "shrink-0" })}>
+                    <Link href={dayHref(item.on, types)} aria-label={`그날 보기, ${item.game.title}, ${formatDayTitle(item.on)}`} className={buttonClasses({ variant: "ghost", size: "sm", className: "shrink-0" })}>
                       그날 보기
                     </Link>
                   }

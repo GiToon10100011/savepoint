@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { CalendarGrid, CalendarHeader } from "@/components/calendar/calendar-grid";
 import { parseDateKey, type DateKey } from "@/lib/calendar";
 import type { CalendarEventType, DayEvents } from "@/lib/calendar-events";
-import { dayHref, monthHref } from "@/lib/calendar-route";
+import { dayHref, MAX_YEAR, MIN_YEAR, monthHref } from "@/lib/calendar-route";
 
 /**
  * 달마다 주소가 달라(`/calendar/2026/11`) 다른 달로 가면 키보드로 옮기던 위치를 잃는다.
@@ -51,10 +51,13 @@ export function MonthCalendar({ year, month, events, today, types }: MonthCalend
     const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>("button"));
     const target = buttons.find((button) => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === request.label);
     // `이번 달` 버튼은 이번 달에서는 그려지지 않는다. 그때는 오늘 칸으로 돌아온다.
-    (target ?? root.querySelector<HTMLButtonElement>(`[data-date="${today}"]`))?.focus();
+    // 지원하는 첫·마지막 달에서는 버튼이 꺼져 있다. 그때는 첫 칸으로 간다.
+    const fallback = root.querySelector<HTMLButtonElement>(`[data-date="${today}"]`) ?? root.querySelector<HTMLButtonElement>("[data-date]");
+    (target && !target.disabled ? target : fallback)?.focus();
   }, [year, month, today]);
 
   function go(target: { year: number; month: number }, focus: FocusTarget | null) {
+    if (target.year < MIN_YEAR || target.year > MAX_YEAR) return; // 그 너머의 달은 없는 화면이다
     resume = focus && { ...focus, year: target.year, month: target.month };
     router.push(monthHref(target.year, target.month, types), { scroll: false });
   }
@@ -65,6 +68,8 @@ export function MonthCalendar({ year, month, events, today, types }: MonthCalend
         year={year}
         month={month}
         onMonthChange={(y, m) => go({ year: y, month: m }, { kind: "control", label: y * 12 + m < year * 12 + month ? "이전 달" : "다음 달" })}
+        prevDisabled={year === MIN_YEAR && month === 1}
+        nextDisabled={year === MAX_YEAR && month === 12}
         onToday={isThisMonth ? undefined : () => go(current, { kind: "control", label: "이번 달" })}
       />
       <CalendarGrid

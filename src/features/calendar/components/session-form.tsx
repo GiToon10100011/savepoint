@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId } from "react";
+import { useActionState, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { DateKey } from "@/lib/calendar";
 import { addPlaySessionAction, type SaveSessionState } from "../actions";
@@ -28,6 +28,9 @@ export function SessionForm({ date, games }: SessionFormProps) {
   const id = useId();
   const values = state?.values;
   const errors = state?.errors;
+  // React는 액션이 끝나면 폼을 비우는데, `select`는 `defaultValue`가 바뀌어도 처음 값으로 돌아간다. 결과가 올 때마다 새로 그려 돌려받은 게임을 남긴다.
+  const [result, setResult] = useState({ state, count: 0 });
+  if (result.state !== state) setResult({ state, count: result.count + 1 });
 
   if (games.length === 0) {
     return (
@@ -47,6 +50,7 @@ export function SessionForm({ date, games }: SessionFormProps) {
           게임
         </label>
         <select
+          key={result.count}
           id={`${id}-game`}
           name="gameId"
           defaultValue={values?.gameId ?? ""}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
 import type { CalendarEventType } from "@/lib/calendar-events";
-import { monthHref, yearHref } from "@/lib/calendar-route";
+import { endingsHref, monthHref, yearHref } from "@/lib/calendar-route";
 
 export type CalendarView = "month" | "year" | "endings";
 
@@ -18,7 +18,7 @@ export function CalendarViews({ current, year, month, types }: CalendarViewsProp
   const views: { view: CalendarView; label: string; href: string }[] = [
     { view: "month", label: "월간", href: monthHref(year, month, types) },
     { view: "year", label: "연간", href: yearHref(year, types) },
-    { view: "endings", label: "엔딩 모아보기", href: "/calendar/endings" },
+    { view: "endings", label: "엔딩 모아보기", href: endingsHref({ types }) },
   ];
   return (
     <nav aria-label="달력 보기">
