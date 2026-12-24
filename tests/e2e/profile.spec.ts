@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import sharp from "sharp";
 import { acquireAuthLock, cleanupTestUsers, newTestUser, signUp } from "./helpers/auth";
 import { cleanupCatalogFixtures, createGameFixture, createProfileRecords, createReviewFixtures } from "./helpers/catalog";
 
@@ -124,5 +125,96 @@ test("프로필은 본인에게는 전부, 방문자에게는 공개 기록만 �
     await expect(page).toHaveURL(new RegExp(`/u/${handles[0]}$`));
     await expect(main(page).getByRole("heading", { level: 1 })).toHaveText(author.nickname);
     await expect(main(page).getByRole("link", { name: "프로필 수정" })).toHaveCount(0);
+  });
+});
+
+// 폼은 하이드레이션 전에 누르면 파일 처리(브라우저에서 줄이기)가 돌지 않는다. React가 붙은 뒤에 조작한다.
+async function waitForReact(page: Page, selector: string) {
+  await page.waitForFunction((target) => {
+    const el = document.querySelector(target);
+    return el !== null && Object.keys(el).some((key) => key.startsWith("__react"));
+  }, selector);
+}
+
+const avatarImage = (page: Page) => main(page).locator("img");
+const saved = (page: Page) => main(page).getByRole("status");
+
+test("비로그인이면 프로필 수정 대신 로그인 화면이 열린다", { annotation: { type: "no-auth-lock" } }, async ({ page }) => {
+  await page.goto("/settings/profile");
+  await expect(page).toHaveURL(/\/auth\/sign-in\?redirectTo=%2Fsettings%2Fprofile$/);
+});
+
+test("프로필을 고치면 새 주소에 반영되고, 아바타를 올리고 지운다", async ({ page }) => {
+  const user = newTestUser();
+  const game = await createGameFixture();
+  const token = game.slug.slice(-13, -5);
+  const { handles } = await createReviewFixtures(game.slug, [{ nickname: `선점 ${token}`, body: `선점 리뷰 ${token}` }]);
+  const handle = `p_${token}`;
+  const nickname = `새 이름 ${token}`;
+
+  await signUp(page, user);
+  await expect(page).not.toHaveURL(/\/auth\/sign-up/);
+  await page.goto("/account");
+  const oldHandle = ((await page.getByTestId("account-handle").textContent()) ?? "").slice(1);
+
+  await page.goto("/settings/profile");
+  await waitForReact(page, 'main input[name="handle"]');
+  const handleField = main(page).getByLabel("핸들");
+  const nicknameField = main(page).getByLabel("닉네임");
+  const bioField = main(page).getByLabel("자기소개");
+
+  await test.step("이미 쓰는 핸들은 거절하고 입력을 남긴다", async () => {
+    await handleField.fill(handles[0]);
+    await nicknameField.fill(nickname);
+    await bioField.fill("첫 줄\n둘째 줄");
+    await main(page).getByRole("button", { name: "저장" }).click();
+    await expect(main(page).getByText("이미 사용 중인 핸들이에요.")).toBeVisible();
+    await expect(handleField).toHaveValue(handles[0]);
+    await expect(nicknameField).toHaveValue(nickname);
+    await expect(bioField).toHaveValue("첫 줄\n둘째 줄");
+  });
+
+  await test.step("저장하면 새 주소와 내비에 반영되고 예전 주소는 사라진다", async () => {
+    await handleField.fill(handle);
+    await main(page).getByRole("button", { name: "저장" }).click();
+    await expect(saved(page)).toContainText("저장했어요.");
+    await expect(profileNavLink(page)).toHaveAttribute("href", `/u/${handle}`);
+    await expectAccessible(page);
+
+    await page.goto(`/u/${handle}`);
+    await expect(main(page).getByRole("heading", { level: 1 })).toHaveText(nickname);
+    await expect(main(page)).toContainText("둘째 줄");
+    await page.goto(`/u/${oldHandle}`);
+    await expect(page.getByText("This page could not be found")).toBeVisible();
+  });
+
+  await page.goto("/settings/profile");
+  await waitForReact(page, 'main input[type="file"]');
+  const file = main(page).getByLabel("프로필 사진");
+  const upload = main(page).getByRole("button", { name: "사진 올리기" });
+
+  await test.step("이미지가 아닌 파일은 안내만 하고 올리지 않는다", async () => {
+    await file.setInputFiles({ name: "not-image.png", mimeType: "image/png", buffer: Buffer.from("그림이 아니다") });
+    await upload.click();
+    await expect(main(page).getByRole("alert")).toHaveText("이 사진은 읽을 수 없어요. JPEG·PNG·WebP를 골라 주세요.");
+    await expect(avatarImage(page)).toHaveCount(0);
+  });
+
+  await test.step("큰 사진을 올리면 WebP로 저장되고, 지우면 첫 글자로 돌아간다", async () => {
+    const big = await sharp({ create: { width: 2000, height: 3000, channels: 3, background: { r: 30, g: 120, b: 90 } } })
+      .png()
+      .toBuffer();
+    await file.setInputFiles({ name: "big.png", mimeType: "image/png", buffer: big });
+    await upload.click();
+    await expect(avatarImage(page)).toHaveAttribute("src", /\/avatars\/avatars\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.webp$/);
+    const src = (await avatarImage(page).getAttribute("src")) ?? "";
+    const response = await page.request.get(src);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toBe("image/webp");
+
+    await main(page).getByRole("button", { name: "아바타 지우기" }).click();
+    await expect(avatarImage(page)).toHaveCount(0);
+    await expect(main(page).getByText([...nickname][0], { exact: true })).toBeVisible();
+    expect((await page.request.get(src)).status()).toBe(404);
   });
 });
