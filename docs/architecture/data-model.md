@@ -227,7 +227,17 @@ erDiagram
 | `note` | text | `play_session` 메모, ≤ 200자 |
 | `is_public` | boolean | 기본 true. 비공개 리뷰 이벤트는 false |
 
-제약: **`UNIQUE (user_id, game_id, event_type) WHERE event_type <> 'play_session'`** — 마일스톤 이벤트는 사용자·게임당 1개. 인덱스: `(user_id, occurred_on)`(달력), `(user_id, occurred_at DESC, id DESC)`(피드·프로필).
+제약:
+- **`UNIQUE (user_id, game_id, event_type) WHERE event_type <> 'play_session'`**(`game_play_events_milestone_unique`) — 마일스톤 이벤트는 사용자·게임당 1개. 트리거의 upsert도 이 인덱스를 쓴다.
+- `game_play_events_source_matches_type`: `(event_type = 'play_session') = (source = 'manual')` — 직접 남기는 것은 플레이 기록뿐이고 나머지는 모두 원본에서 파생된다.
+- `game_play_events_session_fields`: `play_session`이면 `minutes`가 NULL이 아니고 1–1440분, 그 밖의 종류는 `minutes`·`note`가 NULL이다. **`minutes`는 `play_session` 행에만 있으므로** 월 합계는 종류를 가리지 않고 `SUM(minutes)`로 구해도 같다. (`IS NOT NULL`을 따로 두는 이유: NULL이면 `BETWEEN`이 NULL이 되어 CHECK가 통과한다.)
+- `game_play_events_note_length`: 메모는 1–200자이고 비어 있으면 NULL로 저장한다.
+- `game_play_events_date_range`: `occurred_on`은 1970-01-01–2100-12-31. 달력 주소(`/calendar/[year]`)·커서 검사와 같은 범위다.
+- `user_id`·`game_id` FK는 둘 다 `ON DELETE CASCADE`다.
+
+인덱스: `(user_id, occurred_on)`(달력), `(user_id, occurred_at DESC, id DESC)`(피드·프로필).
+
+날짜의 기준 시간대는 `Asia/Seoul`이다. `occurred_on`은 사용자가 정한 날짜(시작일 등)이거나 기록된 시각의 한국 날짜이고, `occurred_at`은 그 일이 **기록된 시각**이라 날짜를 나중에 입력해도 피드에서는 입력한 때 올라온다. 달력은 `library_added`를 보여 주지 않는다(모든 게임이 등록일에 한 줄씩 생겨 달력이 묻히기 때문이다. 이벤트 행은 피드를 위해 남는다).
 
 #### 이벤트 동기화 트리거
 
@@ -264,7 +274,7 @@ erDiagram
 | `game_review_likes` | `user_id = me()` 또는 **내가 볼 수 있는 리뷰**의 좋아요(공개였다가 비공개가 된 리뷰의 좋아요 행은 작성자와 누른 본인만 읽는다) | INSERT: `user_id = me()` 그리고 대상이 **내가 볼 수 있는** 리뷰이며 작성자가 `me()`가 아님(자기 리뷰와 볼 수 없는 리뷰는 같은 방식으로 거절돼 비공개 리뷰의 존재가 드러나지 않는다). DELETE: `user_id = me()`. UPDATE 없음 |
 | `user_follows` | 모두 | INSERT·DELETE: `follower_id = me()` (자기 팔로우는 CHECK로 차단) |
 | `user_favorite_companies` | 모두 | `user_id = me()` |
-| `game_play_events` | `is_public OR user_id = me()` | 사용자는 `source = 'manual'`이고 `event_type = 'play_session'`, `user_id = me()`인 행만. 파생 이벤트는 `SECURITY DEFINER` 트리거 함수(고정 `search_path`)만 |
+| `game_play_events` | `(is_public AND event_type <> 'play_session') OR user_id = me()`(플레이 기록의 시간·메모는 본인만) | 사용자는 `source = 'manual'`이고 `event_type = 'play_session'`, `user_id = me()`인 행만. 파생 이벤트는 `SECURITY DEFINER` 트리거 함수(고정 `search_path`)만 |
 
 앱 서버에서도 모든 Server Action마다 세션을 확인하고 소유권을 검사한다. **RLS는 서버 버그에 대비한 두 번째 방어선**이다. 테스트는 사용자 A의 컨텍스트로 B의 행을 수정·삭제할 때 0행 또는 오류가 나는지 확인한다.
 
@@ -272,8 +282,11 @@ erDiagram
 
 | 용도 | 쿼리 요지 | 인덱스 |
 |---|---|---|
-| 달력(한 달) | `WHERE user_id = $1 AND occurred_on >= $2 AND occurred_on < $3` 후 날짜·타입별 집계 | `(user_id, occurred_on)` |
-| 월간 통계 | 같은 범위에서 `GROUP BY event_type` + `SUM(minutes)` | 〃 |
+| 달력(한 달) | `WHERE user_id = $1 AND occurred_on >= $2 AND occurred_on < $3 AND event_type <> 'library_added'` 후 `GROUP BY occurred_on, event_type`로 **한 번에** 집계. **`user_id = $1`을 명시한다**: SELECT 정책이 남의 공개 이벤트도 보여 주므로 RLS에 기대면 내 달력에 남의 기록이 섞인다 | `(user_id, occurred_on)` |
+| 월간 통계 | 같은 쿼리의 결과에서 종류별 건수와 `SUM(minutes)`를 낸다(종류 필터와 무관하게 센다) | 〃 |
+| 하루 | 같은 조건에서 `occurred_on = $2`, 기록한 순서(`occurred_at, id`)로 최대 200건(하루에 이보다 많이 쓸 수 없는 범위라 상한만 둔다) | 〃 |
+| 연간 | 같은 조건에서 `GROUP BY` 월(12칸, 빈 달은 0) | 〃 |
+| 엔딩 모아보기 | `event_type IN (ending_reached, completed_100)`와 기간(양끝 포함), 키셋 `(occurred_on, id) < ($cursor)` 최근 날짜순 | 〃 |
 | 라이브러리 | `WHERE user_id = $1 AND status = ANY($2)` + 키셋 `(정렬키, id)` | `(user_id, status, updated_at DESC)` |
 | 게임 검색 | `title ILIKE` / `similarity(...)` + 키셋 | trigram GIN |
 | 리뷰 목록 | `WHERE game_id = $1 AND visibility = 'public'` 정렬 `like_count DESC, created_at DESC, id DESC`(또는 `created_at DESC, id DESC`) + 키셋. **공개 리뷰만** 읽는다: 내 비공개 리뷰는 `(user_id, game_id)`로 따로 읽어 `내 기록`에서 보여 준다 | 부분 인덱스(`WHERE visibility = 'public'`) |
