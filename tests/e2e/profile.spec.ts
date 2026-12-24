@@ -42,7 +42,7 @@ async function expectAccessible(page: Page) {
 }
 
 test("없는 사람의 주소는 찾을 수 없다 화면을 보여 준다", { annotation: { type: "no-auth-lock" } }, async ({ page }) => {
-  for (const path of ["/u/no_such_user_zz", "/u/no_such_user_zz/reviews", `/u/${encodeURIComponent("없는 사람".repeat(20))}`]) {
+  for (const path of ["/u/no_such_user_zz", "/u/no_such_user_zz/reviews", "/u/no_such_user_zz.png", `/u/${encodeURIComponent("없는 사람".repeat(20))}`]) {
     const response = await page.goto(path);
     expect(response?.status(), path).toBe(404);
     await expect(page.getByText("This page could not be found"), path).toBeVisible();

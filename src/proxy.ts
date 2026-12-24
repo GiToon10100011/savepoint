@@ -61,6 +61,6 @@ export default async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // 정적 파일과 이미지는 검사하지 않는다.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // 정적 파일과 이미지는 검사하지 않는다. `/u` 아래는 `.png`처럼 끝나도 화면이므로 따로 넣는다.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)", "/u/:path*"],
 };
