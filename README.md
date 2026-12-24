@@ -68,7 +68,8 @@ DATABASE_URL_ADMIN="$(npx neon connection-string test)" npm run db:setup-roles -
 npm run db:migrate -- .env.local             # drizzle/ 마이그레이션을 소유자 연결로 적용한다 (역할이 먼저 있어야 한다)
 npm run db:migrate -- .env.test.local
 npm run test:db                              # test 브랜치로 RLS 설정값 격리·제약·프로필 생성을 검증한다 (마이그레이션 뒤에)
-npx neon deploy --branch dev --no-env-pull   # neon.ts의 `auth: true`로 Neon Auth를 켠다 (브랜치를 지정해 dev에만)
+npx neon deploy --branch dev --no-env-pull   # neon.ts대로 Neon Auth와 `avatars` 버킷(공개 읽기)을 만든다 (브랜치를 지정해 dev에만)
+npx neon env pull --branch dev --env AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_ENDPOINT_URL_S3,AWS_REGION --file .env.local  # 아바타 저장소 자격 증명 (다른 줄은 그대로 둔다)
 npx neon neon-auth status --branch dev       # Base URL → .env.local의 NEON_AUTH_BASE_URL
 openssl rand -base64 32                      # → .env.local의 NEON_AUTH_COOKIE_SECRET (32자 이상)
 ```

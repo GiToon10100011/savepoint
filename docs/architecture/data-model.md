@@ -124,7 +124,7 @@ erDiagram
 | `handle` | citext | UNIQUE NOT NULL, `^[a-z0-9_]{3,20}$`. CHECK는 `handle::text`로 검사한다(citext의 `~`는 대소문자를 구분하지 않아 그대로 쓰면 대문자가 통과한다). 첫 로그인에는 `user_` + 16진수 8자리 임시 핸들이 붙는다 |
 | `nickname` | text | NOT NULL, 1–20자 |
 | `bio` | text | ≤ 200자 |
-| `avatar_url` | text | `https://`로 시작, ≤ 2048자 |
+| `avatar_url` | text | `https://`로 시작, ≤ 2048자. Object Storage 버킷 `avatars`의 객체 URL(업로드마다 새 키, [아키텍처 프로필 메모](architecture.md#9-구현-계획)) |
 | `created_at`, `updated_at` | timestamptz | `updated_at`은 UPDATE 트리거(`set_updated_at`)가 갱신한다 |
 
 **`user_follows`** — PK(`follower_id`, `followee_id`), 둘 다 `profiles.id` FK(ON DELETE CASCADE), `CHECK (follower_id <> followee_id)`, 인덱스 `(followee_id, created_at DESC)`.

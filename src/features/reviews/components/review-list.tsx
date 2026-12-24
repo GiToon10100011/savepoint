@@ -84,7 +84,9 @@ function ReviewCard({ item, signedIn, signInHref }: { item: ReviewListItem; sign
   return (
     <li className="border-b border-line py-4">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-sm font-semibold">{item.author.nickname}</span>
+        <Link href={`/u/${item.author.handle}`} className="inline-block py-0.5 underline underline-offset-4">
+          <span className="text-sm font-semibold">{item.author.nickname}</span>
+        </Link>
         <span className="type-body-sm text-muted">@{item.author.handle}</span>
         {item.mine ? <span className={BADGE}>내 리뷰</span> : null}
         {item.authorStars !== null ? (

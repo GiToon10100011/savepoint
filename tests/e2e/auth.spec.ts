@@ -66,7 +66,7 @@ test.describe("계정 생애 주기", () => {
     await test.step("가입하면 바로 로그인된 상태로 홈에 도착한다", async () => {
       await signUp(page, user);
       await expect(page).toHaveURL(/\/$/);
-      await expect(nav(page).getByRole("link", { name: "내 계정" })).toBeVisible();
+      await expect(nav(page).getByRole("link", { name: "프로필", exact: true })).toBeVisible();
     });
 
     await test.step("첫 세션에서 프로필이 만들어진다(닉네임은 가입 때 이름, 핸들은 임시값)", async () => {

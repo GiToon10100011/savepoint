@@ -47,7 +47,7 @@ tests/                      # unit/, db/, e2e/
 ## 3. 인증과 인가
 
 1. `src/app/api/auth/[...path]/route.ts`가 Neon Auth 핸들러를 노출하고, `src/proxy.ts`가 보호 경로를 막는다. 공개 경로는 `/`(홈만), `/search`, `/games`, `/u`, `/dev`(하위 경로 포함)이고 나머지는 로그인이 필요하다. proxy는 **낙관적 검사**일 뿐이다. 보호 경로에서 로그인하면 원래 경로로 돌아와야 하는데(기능 명세 A1), SDK는 로그인 화면으로 보낼 때 요청의 쿼리만 옮기고 원래 경로는 붙여 주지 않는다. 그래서 `auth.middleware(...)`의 응답을 얇게 감싸 `redirectTo=<원래 경로>`를 덧붙이고(`_rsc` 같은 Next 내부 파라미터는 뺀다), proxy가 통과시킨 오래된 세션을 화면에서 비로그인으로 판정하는 경우를 위해 `requireViewer(returnTo)`도 같은 파라미터를 붙인다. `?redirectTo=`는 `safeRedirectPath`로 거른 사이트 안 경로만 따른다(`//evil.example`·`/\evil.example`·인증 화면은 `/`로 돌린다).
-2. 첫 세션에서 `profiles`를 만든다(`ensureProfile`). 닉네임은 가입 때 이름, 핸들은 임시값 `user_xxxxxxxx`다. **핸들 설정 화면은 9단계(프로필)에서 만들고**, 그때까지 내비의 프로필 칸은 `/u/{handle}` 대신 `/account`(내 계정)로 간다.
+2. 첫 세션에서 `profiles`를 만든다(`ensureProfile`). 닉네임은 가입 때 이름, 핸들은 임시값 `user_xxxxxxxx`다. 핸들은 `/settings/profile`에서 바꾸고, 내비의 프로필 칸은 `/u/{내 handle}`로 간다(프로필을 읽지 못하면 `/account`). `/account`(이메일·로그아웃)는 내 프로필에서 연결한다.
 3. **모든 쓰기는 Server Action**이며 순서는 `세션 확인 → 입력 검증(zod) → withUser({ authUserId, profileId }, tx => …)`다. 첫 로그인처럼 프로필이 아직 없으면 `profileId`는 생략한다.
 4. `withUser`는 트랜잭션을 열고 `set_config('app.user_id', <profileId>, true)`와 `set_config('app.auth_user_id', <세션의 auth 사용자 ID>, true)`를 **둘 다** 설정한 뒤 `app_user` 권한으로 질의한다(프로필 생성 시에는 `app.user_id`가 비어 있고 `app.auth_user_id`만 RLS에 쓰인다). 풀링된 연결(트랜잭션 모드)에서도 안전하도록 항상 `is_local = true`를 쓴다.
 5. RLS가 두 번째 방어선이다(정책은 [데이터 모델 §5](data-model.md#5-rls-정책)).
@@ -218,6 +218,13 @@ CI(GitHub Actions): lint → typecheck → 단위 → (비밀 값이 필요한 D
 | 11 | `feat/companies` | 회사 검색·상세·좋아하는 회사 | 개발사/퍼블리셔 구분 표시 |
 | 12 | `feat/feed` | 소셜 피드(키셋, 묶음 표시) | 비공개 활동 제외 |
 | 13 | `chore/design-review` | StudioBlank 최종 점검(`docs/design/design-review.md`)과 수정 | 체크리스트 전 항목 통과 |
+
+**프로필 구현 메모** (9단계)
+- **조회 범위는 쿼리가 정한다**: `features/profiles/profile.ts`의 모든 쿼리가 `user_id`와 공개 조건을 직접 건다(RLS는 두 번째 방어선). 타인·비로그인에게는 비공개 리뷰와 직접 남긴 플레이 기록(`play_session`의 시간·메모), 그 수가 보이지 않는다. `/u/{handle}/reviews`는 본인에게도 공개 리뷰만 보여 준다.
+- **아바타**: 브라우저가 긴 변 512px JPEG로 줄여 Server Action에 보내고, 서버는 1MB 이하의 JPEG·PNG·WebP만 받아 `sharp`로 256×256 WebP로 다시 인코딩한다(EXIF 방향 적용, 메타데이터 제거). Neon Object Storage의 `public_read` 버킷 `avatars`에 `avatars/{profileId}/{uuid}.webp`로 올리고 `profiles.avatar_url`에 전체 URL을 둔다. DB 저장에 성공한 뒤 이전 객체를 지운다. DB 저장이 오류로 끝나면 커밋 여부를 알 수 없으므로, 행이 새 객체를 가리키지 않는 것을 확인했을 때만 지운다. 지우기에 실패하거나 중간에 끊기면 객체만 남는다(자동 정리 없음).
+- **핸들을 바꾸면 예전 주소는 404다**(리디렉션 없음). 예전 핸들은 묶어 두지 않아 다른 사람이 가져갈 수 있다.
+- **없는 핸들의 404는 `proxy.ts`가 낸다**: 화면의 `notFound()`는 스트리밍이 시작된 뒤라 상태가 200이다. 그래서 `/u/{handle}`·`/u/{handle}/reviews` 요청은 proxy에서 핸들을 한 번 조회한다.
+- **prod 배포 때 할 일**: 마이그레이션 0006·0007 적용, `avatars` 버킷 배포(`neon.ts`), 배포 환경에 `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`·`AWS_ENDPOINT_URL_S3`·`AWS_REGION` 등록. 지금은 dev(버킷)·dev·test(마이그레이션)에만 적용돼 있다.
 
 **달력 구현 메모** (8단계)
 - **이벤트는 색인이다**: `game_play_events`는 원본(라이브러리의 시작일·엔딩일·100% 달성일, 평가, 리뷰)의 사본이 아니라 날짜로 찾아보기 위한 색인이다. 트리거(`SECURITY DEFINER`, `trigger_owner`)가 원본을 따라 만들고 지우고, 사용자가 직접 넣고 지우는 것은 `play_session`뿐이다. 평가·리뷰·라이브러리는 서로 FK가 없으므로 이벤트도 도메인을 넘어 다른 행을 만들지 않는다: 달력에서 시작일을 남기면 라이브러리 항목과 `play_started`만 생기고 평가는 생기지 않는다(DB 시험이 지킨다). 날짜를 지우면 이벤트도 사라지므로, 달력의 `play_started`·엔딩 기록은 지울 수 없고(`deletable: false`) 라이브러리에서 날짜를 바꿔야 한다.
