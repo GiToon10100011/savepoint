@@ -574,21 +574,27 @@ describe("라이브러리 변경과 겹친 쓰기", () => {
 function interleaved(after: number, interfere: () => Promise<unknown>) {
   let seen = 0;
   let other: Promise<unknown> = Promise.resolve();
+  let finished = false;
+  // 끼어든 요청이 기다림 안에 끝나지 못했는가(= 잠금에 막혔는가).
+  let blocked = false;
   const wrapped = {
     connect: async () => {
       const client = await pool.connect();
       const query = async (text: unknown, params?: unknown[]) => {
         const result = await client.query(text as string, params);
         if (typeof text === "string" && text.includes("user_games") && ++seen === after) {
-          other = interfere();
+          other = interfere().then(() => {
+            finished = true;
+          });
           await Promise.race([other, new Promise((resolve) => setTimeout(resolve, 1500))]);
+          blocked = !finished;
         }
         return result;
       };
       return { query, release: (error?: Error) => client.release(error) };
     },
   } as unknown as typeof pool;
-  return { pool: wrapped, done: () => other };
+  return { pool: wrapped, done: () => other, blocked: () => blocked };
 }
 
 describe("게임 추가 도중의 다른 요청", () => {
@@ -597,6 +603,15 @@ describe("게임 추가 도중의 다른 요청", () => {
     await enter(user, game);
     const racing = interleaved(1, () => runAsUser(pool, user, (_t, c) => c.query("delete from user_games where user_id = $1 and game_id = $2", [user.profileId, game])));
     expect(await startGameOn(racing.pool, user, game, "2026-11-08")).toEqual({ added: true, startedOnSet: true });
+    await racing.done();
+  });
+
+  it("시작일이 빈 항목을 읽은 뒤의 제거는 채우기가 끝날 때까지 기다린다", async () => {
+    const [user, game] = [await makeUser(), await makeGame()];
+    await enter(user, game);
+    const racing = interleaved(2, () => runAsUser(pool, user, (_t, c) => c.query("delete from user_games where user_id = $1 and game_id = $2", [user.profileId, game])));
+    expect(await startGameOn(racing.pool, user, game, "2026-11-08")).toEqual({ added: false, startedOnSet: true });
+    expect(racing.blocked()).toBe(true);
     await racing.done();
   });
 
