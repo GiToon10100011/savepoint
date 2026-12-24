@@ -532,6 +532,16 @@ describe("listLibraryGameChoices", () => {
 });
 
 /** `user`의 트랜잭션이 `sql`을 실행해 잠금을 쥔 동안 `run`을 시작하고, `run`이 그 잠금을 기다리는 것을 확인한 뒤 커밋한다. */
+/** `pid`의 잠금을 기다리는 백엔드가 생기면 true. 상대가 먼저 끝나면(`settled`) 막히지 않은 것이다. */
+async function blocksAnother(pid: number, settled: () => boolean) {
+  for (const deadline = Date.now() + 20_000; !settled() && Date.now() < deadline; ) {
+    const blocked = await admin.query("select 1 from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))", [pid]);
+    if ((blocked.rowCount ?? 0) > 0) return true;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
 async function whileHolding(user: Awaited<ReturnType<typeof makeUser>>, sql: string, params: unknown[], run: () => Promise<unknown>) {
   let running: Promise<unknown> = Promise.resolve();
   let waited = false;
@@ -545,11 +555,7 @@ async function whileHolding(user: Awaited<ReturnType<typeof makeUser>>, sql: str
     void running.then(() => (settled = true));
     // 먼저 끝나 버리면(잠금을 기다리지 않으면) 바로 빠져나와 `waited`가 false로 남는다.
     const pid = (await client.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0].pid;
-    for (const deadline = Date.now() + 20_000; !waited && !settled && Date.now() < deadline; ) {
-      const blocked = await admin.query("select 1 from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))", [pid]);
-      waited = (blocked.rowCount ?? 0) > 0;
-      if (!waited) await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    waited = await blocksAnother(pid, () => settled);
   });
   return { waited, result: await running };
 }
@@ -568,14 +574,13 @@ describe("라이브러리 변경과 겹친 쓰기", () => {
 });
 
 /**
- * `startGameOn`이 라이브러리를 `after`번째로 건드린 직후에 다른 요청(`interfere`)을 끼워 넣는 풀. 그 요청이 잠금에 막히면 오래 기다리지 않고
- * 이어 간다(막혔다는 것은 끼어들 틈이 없다는 뜻이다). `done`으로 끼어든 요청이 끝나기를 기다린다.
+ * `startGameOn`이 라이브러리를 `after`번째로 건드린 직후에 다른 요청(`interfere`)을 끼워 넣는 풀. 그 요청이 끝나거나 잠금에 막힌 것이
+ * 확인되면 이어 간다(막혔다는 것은 끼어들 틈이 없다는 뜻이다). `done`으로 끼어든 요청이 끝나기를 기다린다.
  */
 function interleaved(after: number, interfere: () => Promise<unknown>) {
   let seen = 0;
   let other: Promise<unknown> = Promise.resolve();
-  let finished = false;
-  // 끼어든 요청이 기다림 안에 끝나지 못했는가(= 잠금에 막혔는가).
+  // 끼어든 요청이 `startGameOn`의 잠금에 막혔는가.
   let blocked = false;
   const wrapped = {
     connect: async () => {
@@ -583,11 +588,12 @@ function interleaved(after: number, interfere: () => Promise<unknown>) {
       const query = async (text: unknown, params?: unknown[]) => {
         const result = await client.query(text as string, params);
         if (typeof text === "string" && text.includes("user_games") && ++seen === after) {
-          other = interfere().then(() => {
-            finished = true;
-          });
-          await Promise.race([other, new Promise((resolve) => setTimeout(resolve, 1500))]);
-          blocked = !finished;
+          let settled = false;
+          other = interfere();
+          const settle = () => (settled = true);
+          void other.then(settle, settle);
+          const { rows } = await client.query<{ pid: number }>("select pg_backend_pid() as pid");
+          blocked = await blocksAnother(rows[0].pid, () => settled);
         }
         return result;
       };
