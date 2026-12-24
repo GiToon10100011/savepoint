@@ -1,17 +1,28 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useActionState, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/input";
 import { saveProfileAction, type ProfileState } from "../actions";
 import { NICKNAME_MAX } from "../handle";
-import { BIO_MAX, type ProfileFormValues } from "../profile-form";
+import { BIO_MAX, parseProfileForm, SAVE_FAILED, type ProfileFormValues } from "../profile-form";
 
 const TEXTAREA =
   "w-full border border-line-input bg-card px-3 py-2 text-sm font-normal text-fg focus:border-ink aria-[invalid=true]:border-error disabled:cursor-not-allowed disabled:bg-disabled disabled:text-muted";
 
+/** 요청이 끊기면 액션 호출이 거부된다. 오류 화면 대신 입력을 남기고 알린다. */
+async function save(prev: ProfileState, form: FormData): Promise<ProfileState> {
+  try {
+    return await saveProfileAction(prev, form);
+  } catch (error) {
+    unstable_rethrow(error);
+    return { error: SAVE_FAILED, values: parseProfileForm(form).values };
+  }
+}
+
 export function ProfileForm({ current }: { current: ProfileFormValues }) {
-  const [state, formAction, pending] = useActionState<ProfileState, FormData>(saveProfileAction, null);
+  const [state, formAction, pending] = useActionState<ProfileState, FormData>(save, null);
   // 다시 고치기 시작하면 `저장했어요` 안내를 거둔다.
   const [editedAfter, setEditedAfter] = useState<ProfileState>(null);
   // Next(cacheComponents)는 이전 화면을 숨긴 채 남겨 두므로 id는 고정하지 않는다.

@@ -33,3 +33,20 @@ describe("parseProfileForm", () => {
     expect(parseProfileForm(form({ handle: "x", nickname: "이름", bio: "소개" })).values).toEqual({ handle: "x", nickname: "이름", bio: "소개" });
   });
 });
+
+describe("보이는 글자가 없는 닉네임", () => {
+  const nickname = (value: string) => {
+    const data = new FormData();
+    data.set("handle", "my_handle");
+    data.set("nickname", value);
+    return parseProfileForm(data);
+  };
+
+  it.each(["\u200B", "\u200B\u200D\u2060", "\u3164", "\u2800 \u2800", "\uFFA0\u115F", "\u0001"])("%j은 거절한다", (value) => {
+    expect(nickname(value)).toMatchObject({ ok: false, errors: { nickname: "닉네임을 입력해 주세요." } });
+  });
+
+  it.each(["👨\u200D👩\u200D👧", "❤\uFE0F", "가\u200B나", "_", "é"])("%j은 그대로 저장한다", (value) => {
+    expect(nickname(value)).toMatchObject({ ok: true, data: { nickname: value } });
+  });
+});

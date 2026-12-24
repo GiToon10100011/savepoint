@@ -43,7 +43,8 @@ async function expectAccessible(page: Page) {
 
 test("없는 사람의 주소는 찾을 수 없다 화면을 보여 준다", { annotation: { type: "no-auth-lock" } }, async ({ page }) => {
   for (const path of ["/u/no_such_user_zz", "/u/no_such_user_zz/reviews", `/u/${encodeURIComponent("없는 사람".repeat(20))}`]) {
-    await page.goto(path);
+    const response = await page.goto(path);
+    expect(response?.status(), path).toBe(404);
     await expect(page.getByText("This page could not be found"), path).toBeVisible();
   }
 });
@@ -136,6 +137,10 @@ async function waitForReact(page: Page, selector: string) {
   }, selector);
 }
 
+const SAVE_FAILED = "저장하지 못했어요. 잠시 후 다시 시도해 주세요.";
+// Server Action 요청(POST)만 끊어 전송 실패를 만든다.
+const cutPosts = (page: Page) => page.route("**/settings/profile", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+
 const avatarImage = (page: Page) => main(page).locator("img");
 const saved = (page: Page) => main(page).getByRole("status");
 
@@ -172,6 +177,17 @@ test("프로필을 고치면 새 주소에 반영되고, 아바타를 올리고 
     await expect(handleField).toHaveValue(handles[0]);
     await expect(nicknameField).toHaveValue(nickname);
     await expect(bioField).toHaveValue("첫 줄\n둘째 줄");
+  });
+
+  await test.step("저장 요청이 끊기면 안내하고 입력을 남긴다", async () => {
+    await handleField.fill(handle);
+    await cutPosts(page);
+    await main(page).getByRole("button", { name: "저장" }).click();
+    await expect(main(page).getByRole("alert")).toHaveText(SAVE_FAILED);
+    await expect(handleField).toHaveValue(handle);
+    await expect(nicknameField).toHaveValue(nickname);
+    await expect(bioField).toHaveValue("첫 줄\n둘째 줄");
+    await page.unroute("**/settings/profile");
   });
 
   await test.step("저장하면 새 주소와 내비에 반영되고 예전 주소는 사라진다", async () => {
@@ -211,6 +227,12 @@ test("프로필을 고치면 새 주소에 반영되고, 아바타를 올리고 
     const response = await page.request.get(src);
     expect(response.status()).toBe(200);
     expect(response.headers()["content-type"]).toBe("image/webp");
+
+    await cutPosts(page);
+    await main(page).getByRole("button", { name: "아바타 지우기" }).click();
+    await expect(main(page).getByRole("alert")).toHaveText(SAVE_FAILED);
+    await expect(avatarImage(page)).toHaveCount(1);
+    await page.unroute("**/settings/profile");
 
     await main(page).getByRole("button", { name: "아바타 지우기" }).click();
     await expect(avatarImage(page)).toHaveCount(0);

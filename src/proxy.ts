@@ -1,5 +1,7 @@
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { findProfileByHandle } from "@/features/profiles/profile";
 import { auth } from "@/server/auth";
+import { appPool } from "@/server/db/client";
 
 const LOGIN_URL = "/auth/sign-in";
 
@@ -15,13 +17,36 @@ const middleware = auth.middleware({
   publicRoutes: ["/", "/search", "/games", "/genres", "/tags", "/companies", "/u", "/dev"],
 });
 
+const PROFILE_PATH = /^\/u\/([^/]+)(?:\/reviews)?\/?$/;
+
+/**
+ * 없는 핸들은 여기서 가려야 404가 된다. 화면의 `notFound()`는 스트리밍이 시작된 뒤라 상태가 200이다.
+ * 확인에 실패하면 그냥 통과시키고 화면이 처리한다.
+ */
+async function isMissingProfile(pathname: string) {
+  const handle = PROFILE_PATH.exec(pathname)?.[1];
+  if (!handle) return false;
+  try {
+    return (await findProfileByHandle(appPool(), decodeURIComponent(handle))) === null;
+  } catch (error) {
+    console.error("[proxy] 프로필 확인 실패:", error instanceof Error ? error.message : "알 수 없는 오류");
+    return false;
+  }
+}
+
 export default async function proxy(request: NextRequest) {
   const response = await middleware(request);
 
   // SDK는 로그인 화면으로 보낼 때 요청의 쿼리만 옮기고 원래 경로는 붙여 주지 않는다. 제품 요구(보호 경로에서
   // 로그인하면 원래 경로로 돌아온다, user-flows §2)를 위해 `redirectTo`를 덧붙인다. 쿠키 등 나머지 응답은 그대로다.
   const location = response.headers.get("location");
-  if (!location) return response;
+  if (!location) {
+    if (!(await isMissingProfile(request.nextUrl.pathname))) return response;
+    // 어떤 라우트에도 맞지 않는 주소로 바꿔 루트의 not-found를 404로 낸다. 세션 쿠키는 옮긴다.
+    const notFound = NextResponse.rewrite(new URL("/_missing", request.url));
+    for (const cookie of response.headers.getSetCookie()) notFound.headers.append("set-cookie", cookie);
+    return notFound;
+  }
 
   const target = new URL(location, request.url);
   const isLoginRedirect =

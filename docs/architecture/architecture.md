@@ -221,8 +221,9 @@ CI(GitHub Actions): lint → typecheck → 단위 → (비밀 값이 필요한 D
 
 **프로필 구현 메모** (9단계)
 - **조회 범위는 쿼리가 정한다**: `features/profiles/profile.ts`의 모든 쿼리가 `user_id`와 공개 조건을 직접 건다(RLS는 두 번째 방어선). 타인·비로그인에게는 비공개 리뷰와 직접 남긴 플레이 기록(`play_session`의 시간·메모), 그 수가 보이지 않는다. `/u/{handle}/reviews`는 본인에게도 공개 리뷰만 보여 준다.
-- **아바타**: 브라우저가 긴 변 512px JPEG로 줄여 Server Action에 보내고, 서버는 1MB 이하의 JPEG·PNG·WebP만 받아 `sharp`로 256×256 WebP로 다시 인코딩한다(EXIF 방향 적용, 메타데이터 제거). Neon Object Storage의 `public_read` 버킷 `avatars`에 `avatars/{profileId}/{uuid}.webp`로 올리고 `profiles.avatar_url`에 전체 URL을 둔다. DB 저장에 성공한 뒤 이전 객체를 지운다. 지우기에 실패하면 객체만 남는다.
-- **핸들을 바꾸면 예전 주소는 404다**(리디렉션 없음).
+- **아바타**: 브라우저가 긴 변 512px JPEG로 줄여 Server Action에 보내고, 서버는 1MB 이하의 JPEG·PNG·WebP만 받아 `sharp`로 256×256 WebP로 다시 인코딩한다(EXIF 방향 적용, 메타데이터 제거). Neon Object Storage의 `public_read` 버킷 `avatars`에 `avatars/{profileId}/{uuid}.webp`로 올리고 `profiles.avatar_url`에 전체 URL을 둔다. DB 저장에 성공한 뒤 이전 객체를 지운다. DB 저장이 오류로 끝나면 커밋 여부를 알 수 없으므로, 행이 새 객체를 가리키지 않는 것을 확인했을 때만 지운다. 지우기에 실패하거나 중간에 끊기면 객체만 남는다(자동 정리 없음).
+- **핸들을 바꾸면 예전 주소는 404다**(리디렉션 없음). 예전 핸들은 묶어 두지 않아 다른 사람이 가져갈 수 있다.
+- **없는 핸들의 404는 `proxy.ts`가 낸다**: 화면의 `notFound()`는 스트리밍이 시작된 뒤라 상태가 200이다. 그래서 `/u/{handle}`·`/u/{handle}/reviews` 요청은 proxy에서 핸들을 한 번 조회한다.
 - **prod 배포 때 할 일**: 마이그레이션 0006·0007 적용, `avatars` 버킷 배포(`neon.ts`), 배포 환경에 `AWS_ACCESS_KEY_ID`·`AWS_SECRET_ACCESS_KEY`·`AWS_ENDPOINT_URL_S3`·`AWS_REGION` 등록. 지금은 dev(버킷)·dev·test(마이그레이션)에만 적용돼 있다.
 
 **달력 구현 메모** (8단계)

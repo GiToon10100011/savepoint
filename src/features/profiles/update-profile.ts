@@ -41,3 +41,11 @@ export function replaceAvatarUrl(pool: Pool, user: ProfileOwner, url: string | n
     return rows[0].previous;
   });
 }
+
+/** 저장 결과를 알 수 없을 때 행이 실제로 가리키는 URL을 확인한다. 진행 중인 저장이 있으면 끝날 때까지 기다린다. */
+export function currentAvatarUrl(pool: Pool, user: ProfileOwner): Promise<string | null> {
+  return runAsUser(pool, user, async (_tx, client) => {
+    const { rows } = await client.query<{ url: string | null }>("select avatar_url as url from profiles where id = $1 for update", [user.profileId]);
+    return rows[0]?.url ?? null;
+  });
+}

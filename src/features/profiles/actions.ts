@@ -6,15 +6,14 @@ import { appPool } from "@/server/db/client";
 import { avatarStorage, type AvatarStorage } from "@/server/storage";
 import { getViewer } from "@/server/viewer";
 import { AVATAR_MAX_BYTES, AvatarImageError, processAvatar } from "./avatar-image";
-import { parseProfileForm, type ProfileFormErrors, type ProfileFormValues } from "./profile-form";
-import { HandleTakenError, replaceAvatarUrl, updateProfile, type ProfileOwner } from "./update-profile";
+import { parseProfileForm, SAVE_FAILED, type ProfileFormErrors, type ProfileFormValues } from "./profile-form";
+import { currentAvatarUrl, HandleTakenError, replaceAvatarUrl, updateProfile, type ProfileOwner } from "./update-profile";
 
 /** 프로필 폼에 돌려주는 상태. 오류 뒤에도 입력이 남도록 값을 함께 돌려준다. */
 export type ProfileState = { saved?: boolean; error?: string; errors?: ProfileFormErrors; values?: ProfileFormValues } | null;
 export type AvatarState = { saved?: boolean; error?: string } | null;
 
 const LOGIN_REQUIRED = "로그인이 필요해요.";
-const SAVE_FAILED = "저장하지 못했어요. 잠시 후 다시 시도해 주세요.";
 const TOO_LARGE = "이미지는 1MB까지 올릴 수 있어요.";
 const UNSUPPORTED = "JPEG·PNG·WebP 이미지만 올릴 수 있어요.";
 
@@ -53,10 +52,19 @@ export async function saveProfileAction(_prev: ProfileState, form: FormData): Pr
 }
 
 /** 못 지운 객체는 남을 뿐이라 저장 결과를 바꾸지 않는다. */
-async function discard(storage: AvatarStorage, url: string | null) {
+async function discard(storage: () => AvatarStorage, url: string | null) {
   if (!url) return;
   try {
-    await storage.remove(url);
+    await storage().remove(url);
+  } catch (error) {
+    log(error);
+  }
+}
+
+/** DB 오류는 커밋 뒤에 났을 수도 있다. 행이 가리키지 않는 것을 확인했을 때만 방금 올린 객체를 지운다. */
+async function discardUnreferenced(storage: AvatarStorage, user: ProfileOwner, url: string) {
+  try {
+    if ((await currentAvatarUrl(appPool(), user)) !== url) await storage.remove(url);
   } catch (error) {
     log(error);
   }
@@ -79,10 +87,10 @@ export async function uploadAvatarAction(_prev: AvatarState, form: FormData): Pr
     try {
       previous = await replaceAvatarUrl(appPool(), session.user, url);
     } catch (error) {
-      await discard(storage, url);
+      await discardUnreferenced(storage, session.user, url);
       throw error;
     }
-    await discard(storage, previous);
+    await discard(() => storage, previous);
   } catch (error) {
     if (error instanceof AvatarImageError) return { error: error.reason === "too_large" ? TOO_LARGE : UNSUPPORTED };
     log(error);
@@ -99,7 +107,7 @@ export async function removeAvatarAction(): Promise<AvatarState> {
   try {
     const previous = await replaceAvatarUrl(appPool(), session.user, null);
     // 저장소 설정이 없어도 URL은 비워진 상태이므로 성공이다.
-    if (previous) await discard(avatarStorage(), previous);
+    await discard(avatarStorage, previous);
   } catch (error) {
     log(error);
     return { error: SAVE_FAILED };

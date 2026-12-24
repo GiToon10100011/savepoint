@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   getViewer: vi.fn(),
   updateProfile: vi.fn(),
   replaceAvatarUrl: vi.fn(),
+  currentAvatarUrl: vi.fn(),
+  avatarStorage: vi.fn(),
   put: vi.fn(),
   remove: vi.fn(),
   refresh: vi.fn(),
@@ -15,11 +17,12 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ refresh: mocks.refresh }));
 vi.mock("@/server/viewer", () => ({ getViewer: mocks.getViewer }));
 vi.mock("@/server/db/client", () => ({ appPool: () => ({}) }));
-vi.mock("@/server/storage", () => ({ avatarStorage: () => ({ put: mocks.put, remove: mocks.remove }) }));
+vi.mock("@/server/storage", () => ({ avatarStorage: mocks.avatarStorage }));
 vi.mock("@/features/profiles/update-profile", async (original) => ({
   ...(await original<typeof import("@/features/profiles/update-profile")>()),
   updateProfile: mocks.updateProfile,
   replaceAvatarUrl: mocks.replaceAvatarUrl,
+  currentAvatarUrl: mocks.currentAvatarUrl,
 }));
 
 import { removeAvatarAction, saveProfileAction, uploadAvatarAction } from "@/features/profiles/actions";
@@ -49,6 +52,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.getViewer.mockResolvedValue(VIEWER);
+  mocks.avatarStorage.mockReturnValue({ put: mocks.put, remove: mocks.remove });
   mocks.put.mockResolvedValue(NEW_URL);
   mocks.replaceAvatarUrl.mockResolvedValue(OLD_URL);
 });
@@ -106,10 +110,21 @@ describe("uploadAvatarAction", () => {
     expect(mocks.remove.mock.calls).toEqual([[OLD_URL]]);
   });
 
-  it("DB 저장이 실패하면 방금 올린 객체를 지운다", async () => {
+  it("DB 저장이 실패했고 행이 새 객체를 가리키지 않으면 지운다", async () => {
     mocks.replaceAvatarUrl.mockRejectedValue(new Error("db down"));
+    mocks.currentAvatarUrl.mockResolvedValue(OLD_URL);
     expect((await uploadAvatarAction(null, await photo()))?.error).toBeTruthy();
     expect(mocks.remove.mock.calls).toEqual([[NEW_URL]]);
+  });
+
+  it.each([
+    ["커밋은 됐는데 응답이 끊겨 행이 새 객체를 가리키면", () => mocks.currentAvatarUrl.mockResolvedValue(NEW_URL)],
+    ["행을 확인할 수 없으면", () => mocks.currentAvatarUrl.mockRejectedValue(new Error("db down"))],
+  ])("%s 새 객체를 지우지 않는다", async (_name, arrange) => {
+    mocks.replaceAvatarUrl.mockRejectedValue(new Error("connection lost"));
+    arrange();
+    expect((await uploadAvatarAction(null, await photo()))?.error).toBeTruthy();
+    expect(mocks.remove).not.toHaveBeenCalled();
   });
 
   it("이전 객체를 못 지워도 저장은 성공이다", async () => {
@@ -123,6 +138,14 @@ describe("removeAvatarAction", () => {
     expect(await removeAvatarAction()).toEqual({ saved: true });
     expect(mocks.replaceAvatarUrl).toHaveBeenCalledWith(expect.anything(), USER, null);
     expect(mocks.remove.mock.calls).toEqual([[OLD_URL]]);
+  });
+
+  it("저장소 설정이 없어도 URL을 비웠으면 성공이고 화면을 새로 고친다", async () => {
+    mocks.avatarStorage.mockImplementation(() => {
+      throw new Error("AWS_ENDPOINT_URL_S3 is not set");
+    });
+    expect(await removeAvatarAction()).toEqual({ saved: true });
+    expect(mocks.refresh).toHaveBeenCalled();
   });
 
   it("비로그인이면 아무것도 하지 않는다", async () => {

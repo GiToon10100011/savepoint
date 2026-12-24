@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HandleTakenError, replaceAvatarUrl, updateProfile } from "@/features/profiles/update-profile";
+import { currentAvatarUrl, HandleTakenError, replaceAvatarUrl, updateProfile } from "@/features/profiles/update-profile";
 import { withVerifyFull } from "@/server/db/connection";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
@@ -61,5 +61,12 @@ describe("프로필 저장", () => {
     expect([...previous, final].map(String).toSorted()).toEqual([null, ...urls].map(String).toSorted());
     expect(await replaceAvatarUrl(pool, user, null)).toBe(final);
     expect((await stored(user.profileId)).avatar_url).toBeNull();
+  });
+
+  it("지금 행이 가리키는 아바타 URL을 읽는다", async () => {
+    const user = await makeUser();
+    expect(await currentAvatarUrl(pool, user)).toBeNull();
+    await replaceAvatarUrl(pool, user, `https://example.com/${RUN}/now.webp`);
+    expect(await currentAvatarUrl(pool, user)).toBe(`https://example.com/${RUN}/now.webp`);
   });
 });

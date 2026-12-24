@@ -1,8 +1,10 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useActionState, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { removeAvatarAction, uploadAvatarAction, type AvatarState } from "../actions";
+import { SAVE_FAILED } from "../profile-form";
 import { Avatar } from "./avatar";
 
 const MAX_SIDE = 512;
@@ -27,7 +29,7 @@ async function shrink(file: File): Promise<Blob> {
   });
 }
 
-async function submit(prev: AvatarState, form: FormData): Promise<AvatarState> {
+async function send(prev: AvatarState, form: FormData): Promise<AvatarState> {
   if (form.get("intent") === "remove") return removeAvatarAction();
 
   const file = form.get("avatar");
@@ -41,6 +43,16 @@ async function submit(prev: AvatarState, form: FormData): Promise<AvatarState> {
   const data = new FormData();
   data.set("avatar", image, "avatar.jpg");
   return uploadAvatarAction(prev, data);
+}
+
+/** 요청이 끊기면 액션 호출이 거부된다. 오류 화면 대신 폼 안에서 알린다. */
+async function submit(prev: AvatarState, form: FormData): Promise<AvatarState> {
+  try {
+    return await send(prev, form);
+  } catch (error) {
+    unstable_rethrow(error);
+    return { error: SAVE_FAILED };
+  }
 }
 
 export function AvatarForm({ avatarUrl, nickname }: { avatarUrl: string | null; nickname: string }) {
