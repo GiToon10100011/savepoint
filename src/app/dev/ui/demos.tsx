@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CalendarEventMark } from "@/components/calendar/calendar-event";
 import { CalendarGrid, CalendarHeader } from "@/components/calendar/calendar-grid";
 import { GameRating } from "@/components/game/game-rating";
@@ -105,9 +105,17 @@ export function CalendarDemo() {
   const [selected, setSelected] = useState<DateKey | null>(null);
   const dayEvents = selected ? DEMO_EVENTS[selected] : undefined;
   const types = presentEventTypes(dayEvents);
+  // 키보드로 다른 달의 칸으로 넘어가면, 그 달을 그린 뒤 그 칸에 포커스를 준다(`CalendarGrid`의 `onMonthChange` 계약).
+  const rootRef = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<DateKey | null>(null);
+  useEffect(() => {
+    if (!pendingFocus.current) return;
+    rootRef.current?.querySelector<HTMLButtonElement>(`[data-date="${pendingFocus.current}"]`)?.focus();
+    pendingFocus.current = null;
+  }, [view]);
 
   return (
-    <div data-testid="calendar-demo" className="border border-line bg-card p-4">
+    <div ref={rootRef} data-testid="calendar-demo" className="border border-line bg-card p-4">
       <CalendarHeader
         year={view.year}
         month={view.month}
@@ -123,7 +131,10 @@ export function CalendarDemo() {
           today={DEMO_TODAY}
           selected={selected}
           onSelect={setSelected}
-          onMonthChange={(year, month) => setView({ year, month })}
+          onMonthChange={(year, month, focus) => {
+            pendingFocus.current = focus ?? null;
+            setView({ year, month });
+          }}
         />
       </div>
       <div className="mt-4 border-t border-line pt-4" aria-live="polite">
