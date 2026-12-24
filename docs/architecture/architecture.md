@@ -219,6 +219,12 @@ CI(GitHub Actions): lint → typecheck → 단위 → (비밀 값이 필요한 D
 | 12 | `feat/feed` | 소셜 피드(키셋, 묶음 표시) | 비공개 활동 제외 |
 | 13 | `chore/design-review` | StudioBlank 최종 점검(`docs/design/design-review.md`)과 수정 | 체크리스트 전 항목 통과 |
 
+**팔로우 구현 메모** (10단계)
+- **수는 조회할 때 센다**: 팔로워·팔로잉 수는 `user_follows`를 `COUNT`한다. 지금 규모에는 카운터 컬럼과 트리거가 필요 없다.
+- **코드 위치**: 서비스·액션·화면 조각은 `features/follows`에 둔다. 유저 검색은 `/search?tab=users`(핸들 순, 앞의 `@`는 뗀다), 리뷰의 `팔로잉` 필터는 `?reviewFilter=following`이며 제목의 리뷰 수는 전체 공개 수 그대로다.
+- **없는 핸들의 404**: `/u/{handle}/followers`·`/following`도 프로필처럼 `proxy.ts`가 낸다.
+- **prod 배포 때 할 일**: 마이그레이션 0008 적용(지금은 dev·test에만 적용돼 있다).
+
 **프로필 구현 메모** (9단계)
 - **조회 범위는 쿼리가 정한다**: `features/profiles/profile.ts`의 모든 쿼리가 `user_id`와 공개 조건을 직접 건다(RLS는 두 번째 방어선). 타인·비로그인에게는 비공개 리뷰와 직접 남긴 플레이 기록(`play_session`의 시간·메모), 그 수가 보이지 않는다. `/u/{handle}/reviews`는 본인에게도 공개 리뷰만 보여 준다.
 - **아바타**: 브라우저가 긴 변 512px JPEG로 줄여 Server Action에 보내고, 서버는 1MB 이하의 JPEG·PNG·WebP만 받아 `sharp`로 256×256 WebP로 다시 인코딩한다(EXIF 방향 적용, 메타데이터 제거). Neon Object Storage의 `public_read` 버킷 `avatars`에 `avatars/{profileId}/{uuid}.webp`로 올리고 `profiles.avatar_url`에 전체 URL을 둔다. DB 저장에 성공한 뒤 이전 객체를 지운다. DB 저장이 오류로 끝나면 커밋 여부를 알 수 없으므로, 행이 새 객체를 가리키지 않는 것을 확인했을 때만 지운다. 지우기에 실패하거나 중간에 끊기면 객체만 남는다(자동 정리 없음).

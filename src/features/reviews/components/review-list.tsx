@@ -12,7 +12,7 @@ const text = (value: string | string[] | undefined) => (typeof value === "string
 const BADGE = "inline-flex h-6 items-center border border-line-input px-2 text-xs font-normal text-fg";
 
 /**
- * 게임 상세의 리뷰 목록. **공개 리뷰만** 나온다(내 비공개 리뷰는 `내 기록`에서 본다). 정렬(좋아요 순·최신순)과 `더 보기`는 주소에
+ * 게임 상세의 리뷰 목록. **공개 리뷰만** 나온다(내 비공개 리뷰는 `내 기록`에서 본다). 필터(전체·팔로잉)와 정렬(좋아요 순·최신순), `더 보기`는 주소에
  * 담겨 새로고침·공유에 안전하다. 세션과 목록은 요청 시점 데이터라 호출하는 쪽이 `<Suspense>`로 감싸야 한다(Cache Components).
  */
 export async function ReviewSection({ gameId, slug, searchParams }: { gameId: string; slug: string; searchParams: PageProps<"/games/[slug]">["searchParams"] }) {
@@ -20,23 +20,27 @@ export async function ReviewSection({ gameId, slug, searchParams }: { gameId: st
   const sortParam = text(params.reviewSort);
   const sort: ReviewSort = isReviewSort(sortParam) ? sortParam : "likes";
   const cursor = text(params.reviewCursor);
+  const followingOnly = text(params.reviewFilter) === "following";
 
   const viewer = await getViewer();
   const pool = appPool();
   const [page, total] = await Promise.all([
-    listReviews(pool, viewer ? { authUserId: viewer.user.id, profileId: viewer.profile.id } : null, gameId, { sort, cursor }),
+    listReviews(pool, viewer ? { authUserId: viewer.user.id, profileId: viewer.profile.id } : null, gameId, { sort, cursor, followingOnly }),
     countPublicReviews(pool, gameId),
   ]);
 
   /** 기본값은 주소에서 뺀다. 같은 화면 안의 `#reviews`로 돌아와 읽던 자리를 잃지 않는다. */
-  const href = (target: { sort: ReviewSort; cursor?: string | null }) => {
+  const href = (target: { sort: ReviewSort; followingOnly: boolean; cursor?: string | null }) => {
     const query = new URLSearchParams();
+    if (target.followingOnly) query.set("reviewFilter", "following");
     if (target.sort !== "likes") query.set("reviewSort", target.sort);
     if (target.cursor) query.set("reviewCursor", target.cursor);
     const qs = query.toString();
     return `/games/${slug}${qs ? `?${qs}` : ""}#reviews`;
   };
   const signInHref = `/auth/sign-in?redirectTo=${encodeURIComponent(`/games/${slug}`)}`;
+  const needsSignIn = followingOnly && !viewer;
+  const empty = followingOnly ? "팔로우한 사람의 리뷰가 아직 없어요." : "아직 공개 리뷰가 없어요.";
 
   return (
     <section id="reviews" aria-labelledby="reviews-heading" className="mt-8">
@@ -45,11 +49,29 @@ export async function ReviewSection({ gameId, slug, searchParams }: { gameId: st
       </h2>
 
       {total > 0 ? (
+        <nav aria-label="리뷰 필터" className="mt-3 flex flex-wrap gap-2">
+          {[
+            { label: "전체", value: false },
+            { label: "팔로잉", value: true },
+          ].map(({ label, value }) => (
+            <Link
+              key={label}
+              href={href({ sort, followingOnly: value })}
+              aria-current={followingOnly === value ? "page" : undefined}
+              className={buttonClasses({ variant: followingOnly === value ? "primary" : "secondary", size: "sm" })}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+
+      {total > 0 ? (
         <nav aria-label="리뷰 정렬" className="mt-3 flex flex-wrap gap-2">
           {REVIEW_SORTS.map((value) => (
             <Link
               key={value}
-              href={href({ sort: value })}
+              href={href({ sort: value, followingOnly })}
               aria-current={sort === value ? "page" : undefined}
               className={buttonClasses({ variant: sort === value ? "primary" : "secondary", size: "sm" })}
             >
@@ -65,13 +87,20 @@ export async function ReviewSection({ gameId, slug, searchParams }: { gameId: st
             <ReviewCard key={item.id} item={item} signedIn={viewer !== null} signInHref={signInHref} />
           ))}
         </ul>
+      ) : needsSignIn && total > 0 ? (
+        <p className="type-body mt-3">
+          로그인하면 팔로우한 사람의 리뷰를 볼 수 있어요.{" "}
+          <Link href={`/auth/sign-in?redirectTo=${encodeURIComponent(`/games/${slug}?reviewFilter=following`)}`} className="font-semibold underline underline-offset-4">
+            로그인하기
+          </Link>
+        </p>
       ) : (
-        <p className="type-body mt-3">{total > 0 ? "더 볼 리뷰가 없어요." : "아직 공개 리뷰가 없어요."}</p>
+        <p className="type-body mt-3">{total > 0 && cursor ? "더 볼 리뷰가 없어요." : empty}</p>
       )}
 
       {page.nextCursor ? (
         <p className="mt-6">
-          <Link href={href({ sort, cursor: page.nextCursor })} className={buttonClasses({ variant: "secondary" })}>
+          <Link href={href({ sort, followingOnly, cursor: page.nextCursor })} className={buttonClasses({ variant: "secondary" })}>
             더 보기
           </Link>
         </p>

@@ -162,7 +162,8 @@ type ListRow = {
   mine: boolean;
 };
 
-export type ReviewQuery = { sort?: ReviewSort; cursor?: string | null; limit?: number };
+/** `followingOnly`는 보는 사람이 팔로우한 사람의 리뷰만 고른다(방문자는 팔로우가 없어 빈 목록이다). */
+export type ReviewQuery = { sort?: ReviewSort; cursor?: string | null; limit?: number; followingOnly?: boolean };
 
 /**
  * 한 게임의 **공개** 리뷰 목록. 비공개 리뷰는 목록에 나오지 않는다(내 비공개 리뷰는 `getMyReview`로 `내 기록`에서 본다).
@@ -180,6 +181,7 @@ export async function listReviews(pool: Pool, viewer: Reviewer | null, gameId: s
   };
 
   const where = ["r.game_id = $1", "r.visibility = 'public'"];
+  if (query.followingOnly) where.push("exists (select 1 from user_follows f where f.follower_id = $2::uuid and f.followee_id = r.user_id)");
   const cursor = decodeReviewCursor(query.cursor, sortName);
   if (cursor) where.push(`${sort.compare}(${cursor.map((key, i) => `${bind(key)}::${sort.casts[i]}`).join(", ")})`);
 

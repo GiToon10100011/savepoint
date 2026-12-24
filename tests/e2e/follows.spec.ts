@@ -103,6 +103,24 @@ test("팔로우 → 수·목록 → 언팔로우", async ({ page }) => {
     await expectAccessible(page);
   });
 
+  await test.step("게임 리뷰를 팔로잉으로 거르고, 정렬을 바꿔도 필터가 남는다", async () => {
+    await createReviewFixtures(target.game.slug, [{ nickname: `남 ${target.token}`, body: `남의 리뷰 ${target.token}` }]);
+    await page.goto(`/games/${target.game.slug}`);
+    const filter = main(page).getByRole("navigation", { name: "리뷰 필터" });
+    const reviews = main(page).getByRole("list", { name: "리뷰 목록" }).getByRole("listitem");
+    await expect(reviews).toHaveCount(2);
+
+    await filter.getByRole("link", { name: "팔로잉" }).click();
+    await expect(page).toHaveURL(/reviewFilter=following/);
+    await expect(reviews).toHaveCount(1);
+    await expect(reviews).toContainText(target.nickname);
+    await main(page).getByRole("navigation", { name: "리뷰 정렬" }).getByRole("link", { name: "최신순" }).click();
+    await expect(page).toHaveURL(/reviewFilter=following&reviewSort=recent/);
+    await expect(reviews).toHaveCount(1);
+    await expect(filter.getByRole("link", { name: "전체" })).toHaveAttribute("href", `/games/${target.game.slug}?reviewSort=recent#reviews`);
+    await page.goto(`/u/${handle}/following`);
+  });
+
   await test.step("내 팔로잉에서 끊어도 행은 남고, 새로 고치면 빈 목록이다", async () => {
     await people(page, "팔로잉 목록").getByRole("button", { name: `${target.nickname} 팔로잉` }).click();
     await expect(people(page, "팔로잉 목록").getByRole("button", { name: `${target.nickname} 팔로우` })).toBeVisible();
@@ -135,4 +153,15 @@ test("검색의 유저 탭에서 사람을 찾는다", { annotation: { type: "no
 
   await page.goto(`/search?tab=users&q=nobody_${target.token}`);
   await expect(main(page)).toContainText("검색 결과가 없어요.");
+});
+
+test("비로그인의 팔로잉 필터는 로그인으로 안내한다", { annotation: { type: "no-auth-lock" } }, async ({ page }) => {
+  const target = await createTarget();
+  await page.goto(`/games/${target.game.slug}?reviewFilter=following`);
+  await expect(main(page)).toContainText("로그인하면 팔로우한 사람의 리뷰를 볼 수 있어요.");
+  await expect(main(page).getByRole("list", { name: "리뷰 목록" })).toHaveCount(0);
+  await expect(main(page).getByRole("link", { name: "로그인하기" })).toHaveAttribute(
+    "href",
+    `/auth/sign-in?redirectTo=${encodeURIComponent(`/games/${target.game.slug}?reviewFilter=following`)}`,
+  );
 });

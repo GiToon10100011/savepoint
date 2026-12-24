@@ -127,7 +127,7 @@ erDiagram
 | `avatar_url` | text | `https://`로 시작, ≤ 2048자. Object Storage 버킷 `avatars`의 객체 URL(업로드마다 새 키, [아키텍처 프로필 메모](architecture.md#9-구현-계획)) |
 | `created_at`, `updated_at` | timestamptz | `updated_at`은 UPDATE 트리거(`set_updated_at`)가 갱신한다 |
 
-**`user_follows`** — PK(`follower_id`, `followee_id`), 둘 다 `profiles.id` FK(ON DELETE CASCADE), `CHECK (follower_id <> followee_id)`, 인덱스 `(followee_id, created_at DESC)`.
+**`user_follows`** — PK(`follower_id`, `followee_id`), 둘 다 `profiles.id` FK(ON DELETE CASCADE), `CHECK (follower_id <> followee_id)`, 인덱스 `(followee_id, created_at DESC, follower_id)`(팔로워 목록)·`(follower_id, created_at DESC, followee_id)`(팔로잉 목록).
 
 ### 4.2 게임 메타데이터
 
