@@ -6,7 +6,8 @@ import { formatMinutes } from "@/lib/calendar-format";
 import type { DayEvent } from "../calendar";
 
 type EventItemProps = {
-  event: DayEvent;
+  /** 행을 그리는 데 쓰는 값만 받는다(프로필의 최근 기록처럼 지울 수 없는 목록도 쓴다). */
+  event: Pick<DayEvent, "type" | "minutes" | "note" | "game">;
   /** 기록 옆에 보여 줄 날짜(엔딩 모아보기처럼 여러 날의 기록을 한 목록에 담을 때). */
   dateLabel?: ReactNode;
   /** 행 오른쪽의 동작(지우기 등). 링크 밖에 두어 버튼이 링크 안에 들어가지 않는다. */

@@ -236,3 +236,32 @@ export async function cleanupCatalogFixtures() {
     console.warn("카탈로그 시험 데이터 정리에 실패했다:", error instanceof Error ? error.message : error);
   }
 }
+
+/**
+ * 가입한 시험 사용자(닉네임으로 찾는다)에게 프로필 화면에 보일 기록을 직접 만든다. `open` 게임에는 100% 달성·별점·공개 리뷰·플레이 기록(메모),
+ * `hidden` 게임에는 비공개 리뷰를 남긴다. 게임을 지우면 함께 지워진다. 돌려주는 핸들로 그 사람의 프로필에 간다.
+ */
+export async function createProfileRecords(nickname: string, records: { open: string; hidden: string; publicBody: string; privateBody: string; note: string }): Promise<{ handle: string }> {
+  return withAdmin(async (client) => {
+    const profile = await client.query<{ id: string; handle: string }>("select id, handle from profiles where nickname = $1", [nickname]);
+    if (!profile.rows[0]) throw new Error(`닉네임 ${nickname}의 프로필이 없다(가입한 뒤에 불러야 한다)`);
+    const { id, handle } = profile.rows[0];
+    const gameId = async (slug: string) => (await client.query<{ id: string }>("select id from games where slug = $1", [slug])).rows[0].id;
+    const open = await gameId(records.open);
+    const hidden = await gameId(records.hidden);
+    await client.query("insert into user_games (user_id, game_id, status, cleared_on) values ($1, $2, 'perfected', (now() at time zone 'Asia/Seoul')::date)", [id, open]);
+    await client.query("insert into game_ratings (user_id, game_id, rating) values ($1, $2, 8)", [id, open]);
+    await client.query("insert into game_reviews (user_id, game_id, body, visibility) values ($1, $2, $3, 'public'), ($1, $4, $5, 'private')", [
+      id,
+      open,
+      records.publicBody,
+      hidden,
+      records.privateBody,
+    ]);
+    await client.query(
+      "insert into game_play_events (user_id, game_id, event_type, occurred_on, source, minutes, note) values ($1, $2, 'play_session', (now() at time zone 'Asia/Seoul')::date, 'manual', 90, $3)",
+      [id, open, records.note],
+    );
+    return { handle };
+  });
+}
