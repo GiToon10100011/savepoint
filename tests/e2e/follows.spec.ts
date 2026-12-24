@@ -113,3 +113,26 @@ test("팔로우 → 수·목록 → 언팔로우", async ({ page }) => {
     await expect(main(page)).toContainText("아직 팔로우한 사람이 없어요.");
   });
 });
+
+test("검색의 유저 탭에서 사람을 찾는다", { annotation: { type: "no-auth-lock" } }, async ({ page }) => {
+  const target = await createTarget();
+  await page.goto("/search?tab=users");
+  await expect(main(page)).toContainText("닉네임이나 핸들로 찾아보세요.");
+  await expect(main(page).getByRole("list", { name: "유저 목록" })).toHaveCount(0);
+
+  const box = main(page).getByRole("searchbox", { name: "유저 검색" });
+  await box.fill(target.nickname);
+  await main(page).getByRole("button", { name: "검색" }).click();
+  await expect(page).toHaveURL(/\/search\?tab=users&q=/);
+  await expect(people(page, "유저 목록")).toHaveCount(1);
+  await expect(people(page, "유저 목록").getByRole("link", { name: target.nickname, exact: true })).toHaveAttribute("href", `/u/${target.handle}`);
+  await expect(main(page)).not.toContainText("IGDB");
+
+  const tabs = main(page).getByRole("navigation", { name: "검색 대상" });
+  await expect(tabs.getByRole("link", { name: "유저" })).toHaveAttribute("aria-current", "page");
+  await expect(tabs.getByRole("link", { name: "게임" })).toHaveAttribute("href", `/search?${new URLSearchParams({ q: target.nickname })}`);
+  await expectAccessible(page);
+
+  await page.goto(`/search?tab=users&q=nobody_${target.token}`);
+  await expect(main(page)).toContainText("검색 결과가 없어요.");
+});
