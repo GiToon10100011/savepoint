@@ -17,7 +17,7 @@ const middleware = auth.middleware({
   publicRoutes: ["/", "/search", "/games", "/genres", "/tags", "/companies", "/u", "/dev"],
 });
 
-const PROFILE_PATH = /^\/u\/([^/]+)(?:\/reviews)?\/?$/;
+const PROFILE_PATH = /^\/u\/([^/]+)(?:\/(?:reviews|followers|following))?\/?$/;
 
 /**
  * 없는 핸들은 여기서 가려야 404가 된다. 화면의 `notFound()`는 스트리밍이 시작된 뒤라 상태가 200이다.

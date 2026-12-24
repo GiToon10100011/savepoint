@@ -1,0 +1,115 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { acquireAuthLock, cleanupTestUsers, newTestUser, signUp } from "./helpers/auth";
+import { cleanupCatalogFixtures, createGameFixture, createReviewFixtures } from "./helpers/catalog";
+
+// 실제 Neon Auth·DB(dev 브랜치)를 쓴다. 이 파일이 만든 계정·게임·기록은 끝난 뒤 지운다.
+test.afterAll(async () => {
+  await cleanupTestUsers();
+  await cleanupCatalogFixtures();
+});
+
+// 가입이 들어 있어 인증 E2E와 같은 이유로(Neon Auth 429) 모바일·데스크톱 워커가 번갈아 돌게 줄 세운다.
+let release: (() => Promise<void>) | undefined;
+test.beforeEach(async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  if (testInfo.annotations.some((annotation) => annotation.type === "no-auth-lock")) return;
+  release = await acquireAuthLock();
+});
+test.afterEach(async () => {
+  await release?.();
+  release = undefined;
+});
+
+const main = (page: Page) => page.locator("main:visible");
+const people = (page: Page, name: string) => main(page).getByRole("list", { name }).getByRole("listitem");
+
+async function expectAccessible(page: Page) {
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    // 색 전환(transition) 중간 값이 검사되지 않게 처음부터 그 색으로 다시 그린다.
+    await page.reload();
+    await expect(main(page).getByRole("heading", { level: 1 })).toBeVisible();
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+}
+
+/** 상대 프로필 하나. 프로필은 리뷰 시험용 도우미가 만든다. */
+async function createTarget() {
+  const game = await createGameFixture();
+  const token = game.slug.slice(-13, -5);
+  const nickname = `상대 ${token}`;
+  const { handles } = await createReviewFixtures(game.slug, [{ nickname, body: `상대 리뷰 ${token}` }]);
+  return { game, token, nickname, handle: handles[0] };
+}
+
+test("없는 핸들의 목록은 404", { annotation: { type: "no-auth-lock" } }, async ({ page }) => {
+  for (const path of ["/u/no_such_user_zz/followers", "/u/no_such_user_zz/following"]) {
+    const response = await page.goto(path);
+    expect(response?.status(), path).toBe(404);
+  }
+});
+
+test("비로그인도 수와 목록을 보고, 팔로우는 로그인으로 간다", { annotation: { type: "no-auth-lock" } }, async ({ page }) => {
+  const target = await createTarget();
+  await page.goto(`/u/${target.handle}`);
+  await expect(main(page).getByRole("link", { name: "팔로워 0" })).toHaveAttribute("href", `/u/${target.handle}/followers`);
+  await expect(main(page).getByRole("link", { name: "팔로잉 0" })).toHaveAttribute("href", `/u/${target.handle}/following`);
+  await expect(main(page).getByRole("link", { name: `${target.nickname} 팔로우` })).toHaveAttribute("href", `/auth/sign-in?redirectTo=%2Fu%2F${target.handle}`);
+  await expectAccessible(page);
+
+  await main(page).getByRole("link", { name: "팔로워 0" }).click();
+  await expect(main(page).getByRole("heading", { level: 1 })).toHaveText(`${target.nickname}의 팔로워`);
+  await expect(main(page)).toContainText("아직 팔로워가 없어요.");
+  await page.goto(`/u/${target.handle}/following`);
+  await expect(main(page)).toContainText("아직 팔로우한 사람이 없어요.");
+  // 커서가 붙은 주소에서 뒤가 비면 리뷰 목록과 같은 문구다(깨진 커서도 오류가 아니다).
+  await page.goto(`/u/${target.handle}/following?cursor=not-a-cursor`);
+  await expect(main(page)).toContainText("더 볼 사람이 없어요.");
+});
+
+test("팔로우 → 수·목록 → 언팔로우", async ({ page }) => {
+  const user = newTestUser();
+  const target = await createTarget();
+
+  await signUp(page, user);
+  await expect(page).not.toHaveURL(/\/auth\/sign-up/);
+  await page.goto("/account");
+  const handle = ((await page.getByTestId("account-handle").textContent()) ?? "").slice(1);
+
+  await test.step("프로필에서 팔로우하면 수가 바뀌고 초점이 버튼에 남는다", async () => {
+    await page.goto(`/u/${target.handle}`);
+    await main(page).getByRole("button", { name: `${target.nickname} 팔로우` }).click();
+    const button = main(page).getByRole("button", { name: `${target.nickname} 팔로잉` });
+    await expect(main(page).getByRole("link", { name: "팔로워 1" })).toBeVisible();
+    await expect(button).toBeFocused();
+    await expectAccessible(page);
+  });
+
+  await test.step("상대의 팔로워에 내가, 내 팔로잉에 상대가 있다", async () => {
+    await page.goto(`/u/${target.handle}/followers`);
+    await expect(people(page, "팔로워 목록")).toHaveCount(1);
+    await expect(people(page, "팔로워 목록").getByRole("link", { name: user.nickname })).toHaveAttribute("href", `/u/${handle}`);
+    await expect(people(page, "팔로워 목록").getByRole("button")).toHaveCount(0);
+
+    await page.goto(`/u/${handle}`);
+    await expect(main(page).getByRole("link", { name: "팔로잉 1" })).toBeVisible();
+    await expect(main(page).getByRole("button", { name: /팔로우|팔로잉/ })).toHaveCount(0);
+    await page.goto(`/u/${handle}/following`);
+    await expect(people(page, "팔로잉 목록")).toContainText(`@${target.handle}`);
+    await expectAccessible(page);
+  });
+
+  await test.step("내 팔로잉에서 끊어도 행은 남고, 새로 고치면 빈 목록이다", async () => {
+    await people(page, "팔로잉 목록").getByRole("button", { name: `${target.nickname} 팔로잉` }).click();
+    await expect(people(page, "팔로잉 목록").getByRole("button", { name: `${target.nickname} 팔로우` })).toBeVisible();
+    await expect(people(page, "팔로잉 목록")).toHaveCount(1);
+    // 서버에 저장된 뒤에 새로 고친다.
+    await expect(people(page, "팔로잉 목록").getByRole("button")).toHaveAttribute("aria-busy", "false");
+    await page.reload();
+    await expect(main(page)).toContainText("아직 팔로우한 사람이 없어요.");
+  });
+});
