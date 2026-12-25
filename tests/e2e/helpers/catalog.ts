@@ -237,6 +237,18 @@ export async function cleanupCatalogFixtures() {
   }
 }
 
+/** 핸들로 찾은 두 사람 사이에 팔로우를 직접 만든다. */
+export async function createFollow(followerHandle: string, followeeHandle: string) {
+  await withAdmin((client) =>
+    client.query("insert into user_follows (follower_id, followee_id) select a.id, b.id from profiles a, profiles b where a.handle = $1 and b.handle = $2", [followerHandle, followeeHandle]),
+  );
+}
+
+/** 보고 있는 화면은 둔 채 상대가 탈퇴한 상황을 만든다. */
+export async function deleteProfileByHandle(handle: string) {
+  await withAdmin((client) => client.query("delete from profiles where handle = $1", [handle]));
+}
+
 /**
  * 가입한 시험 사용자(닉네임으로 찾는다)에게 프로필 화면에 보일 기록을 직접 만든다. `open` 게임에는 100% 달성·별점·공개 리뷰·플레이 기록(메모),
  * `hidden` 게임에는 비공개 리뷰를 남긴다. 게임을 지우면 함께 지워진다. 돌려주는 핸들로 그 사람의 프로필에 간다.

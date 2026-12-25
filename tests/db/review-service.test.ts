@@ -322,6 +322,49 @@ describe("목록", () => {
   });
 });
 
+describe("팔로잉 필터", () => {
+  const follow = (follower: Reviewer, followee: Reviewer) =>
+    admin.query("insert into user_follows (follower_id, followee_id) values ($1, $2)", [follower.profileId, followee.profileId]);
+
+  it("followingOnly는 내가 팔로우한 사람의 공개 리뷰만 준다", async () => {
+    const game = await makeGame();
+    const [me, followed, hidden, stranger] = [await makeUser(), await makeUser(), await makeUser(), await makeUser()];
+    const wanted = await seed({ author: followed, game, createdAt: "2026-01-01T00:00:00Z" });
+    await seed({ author: hidden, game, visibility: "private", createdAt: "2026-01-02T00:00:00Z" });
+    await seed({ author: stranger, game, createdAt: "2026-01-03T00:00:00Z" });
+    await seed({ author: me, game, createdAt: "2026-01-04T00:00:00Z" });
+    await follow(me, followed);
+    await follow(me, hidden);
+    await follow(stranger, me); // 반대 방향은 해당 없다
+
+    expect((await listReviews(pool, me, game, { followingOnly: true })).items.map((item) => item.id)).toEqual([wanted]);
+    expect((await listReviews(pool, me, game)).items).toHaveLength(3);
+  });
+
+  it.each(REVIEW_SORTS)("followingOnly에서도 %s 정렬의 커서가 이어진다", async (sort) => {
+    const game = await makeGame();
+    const me = await makeUser();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const author = await makeUser();
+      await follow(me, author);
+      ids.push(await seed({ author, game, likes: i, createdAt: `2026-02-0${i + 1}T00:00:00Z` }));
+    }
+    await seed({ author: await makeUser(), game, likes: 9, createdAt: "2026-02-09T00:00:00Z" });
+
+    const first = await listReviews(pool, me, game, { sort, followingOnly: true, limit: 2 });
+    const second = await listReviews(pool, me, game, { sort, followingOnly: true, limit: 2, cursor: first.nextCursor });
+    expect([...first.items, ...second.items].map((item) => item.id)).toEqual(ids.toReversed());
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("followingOnly인데 방문자면 빈 목록", async () => {
+    const game = await makeGame();
+    await seed({ author: await makeUser(), game, createdAt: "2026-03-01T00:00:00Z" });
+    expect(await listReviews(pool, null, game, { followingOnly: true })).toEqual({ items: [], nextCursor: null });
+  });
+});
+
 describe("좋아요", () => {
   it("누르면 1이 되고, 또 눌러도 그대로이며, 취소하면 0이다(취소를 또 해도 오류가 아니다)", async () => {
     const [alice, bob, game] = [await makeUser(), await makeUser(), await makeGame()];

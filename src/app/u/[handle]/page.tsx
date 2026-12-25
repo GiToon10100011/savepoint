@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { FollowButton } from "@/features/follows/components/follow-button";
+import { getFollowCounts, isFollowing } from "@/features/follows/follows";
 import { getPlayMonth, getProfileStats, getRecentPlayEvents, getRecentRatings, getRecentReviews } from "@/features/profiles/profile";
 import { ProfileHeader } from "@/features/profiles/components/profile-header";
 import { RecentPlay, RecentRatings, RecentReviews } from "@/features/profiles/components/profile-sections";
@@ -38,7 +40,9 @@ async function ProfileContent({ params }: { params: PageProps<"/u/[handle]">["pa
   const mine = viewer?.profileId === profile.id;
   const pool = appPool();
   const { year, month } = monthOf(seoulToday());
-  const [stats, ratings, reviews, days, events] = await Promise.all([
+  const [counts, following, stats, ratings, reviews, days, events] = await Promise.all([
+    getFollowCounts(pool, profile.id),
+    viewer && !mine ? isFollowing(pool, viewer.profileId, profile.id) : false,
     getProfileStats(pool, viewer, profile.id),
     getRecentRatings(pool, profile.id),
     getRecentReviews(pool, viewer, profile.id),
@@ -48,7 +52,24 @@ async function ProfileContent({ params }: { params: PageProps<"/u/[handle]">["pa
 
   return (
     <>
-      <ProfileHeader profile={profile} stats={stats} mine={mine} />
+      <ProfileHeader
+        profile={profile}
+        stats={stats}
+        counts={counts}
+        mine={mine}
+        follow={
+          <FollowButton
+            key={profile.id}
+            targetId={profile.id}
+            nickname={profile.nickname}
+            following={following}
+            align="start"
+            signedIn={viewer !== null}
+            signInHref={`/auth/sign-in?redirectTo=${encodeURIComponent(`/u/${profile.handle}`)}`}
+            refresh
+          />
+        }
+      />
       <RecentRatings ratings={ratings} />
       <RecentReviews reviews={reviews} handle={profile.handle} />
       <RecentPlay year={year} month={month} days={days} events={events} />
