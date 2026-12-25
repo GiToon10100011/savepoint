@@ -40,7 +40,7 @@ export async function FollowList({ params, searchParams, kind }: Props) {
         {profile.nickname}의 {title}
       </h1>
       {items.length > 0 ? (
-        <PeopleList items={items} label={`${title} 목록`} signedIn={session !== null} returnTo={path} />
+        <PeopleList items={items} label={`${title} 목록`} signedIn={session !== null} returnTo={cursor ? `${path}?${new URLSearchParams({ cursor })}` : path} />
       ) : (
         <p className="type-body mt-4">{cursor ? "더 볼 사람이 없어요." : empty}</p>
       )}

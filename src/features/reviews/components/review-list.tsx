@@ -40,6 +40,8 @@ export async function ReviewSection({ gameId, slug, searchParams }: { gameId: st
   };
   const signInHref = `/auth/sign-in?redirectTo=${encodeURIComponent(`/games/${slug}`)}`;
   const needsSignIn = followingOnly && !viewer;
+  // 로그인 뒤에도 고른 필터와 정렬 그대로 돌아온다.
+  const returnToFollowing = href({ sort, followingOnly: true }).replace("#reviews", "");
   const empty = followingOnly ? "팔로우한 사람의 리뷰가 아직 없어요." : "아직 공개 리뷰가 없어요.";
 
   return (
@@ -87,10 +89,10 @@ export async function ReviewSection({ gameId, slug, searchParams }: { gameId: st
             <ReviewCard key={item.id} item={item} signedIn={viewer !== null} signInHref={signInHref} />
           ))}
         </ul>
-      ) : needsSignIn && total > 0 ? (
+      ) : needsSignIn ? (
         <p className="type-body mt-3">
           로그인하면 팔로우한 사람의 리뷰를 볼 수 있어요.{" "}
-          <Link href={`/auth/sign-in?redirectTo=${encodeURIComponent(`/games/${slug}?reviewFilter=following`)}`} className="font-semibold underline underline-offset-4">
+          <Link href={`/auth/sign-in?redirectTo=${encodeURIComponent(returnToFollowing)}`} className="font-semibold underline underline-offset-4">
             로그인하기
           </Link>
         </p>

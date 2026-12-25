@@ -29,7 +29,7 @@ export async function PeopleSearch({ q, cursor }: { q: string; cursor: string | 
       <h2 className="type-h2 mt-10 [overflow-wrap:anywhere]">{q ? `‘${q}’ 검색 결과` : "유저"}</h2>
 
       {items.length > 0 ? (
-        <PeopleList items={items} label="유저 목록" signedIn={session !== null} returnTo={`/search?${query}`} />
+        <PeopleList items={items} label="유저 목록" signedIn={session !== null} returnTo={`/search?${new URLSearchParams([...query, ...(cursor ? [["cursor", cursor]] : [])])}`} />
       ) : (
         <p className="type-body mt-6">{q ? (cursor ? "더 볼 사람이 없어요." : "검색 결과가 없어요.") : "닉네임이나 핸들로 찾아보세요."}</p>
       )}

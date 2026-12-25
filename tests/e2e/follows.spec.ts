@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { acquireAuthLock, cleanupTestUsers, newTestUser, signUp } from "./helpers/auth";
-import { cleanupCatalogFixtures, createGameFixture, createReviewFixtures, deleteProfileByHandle } from "./helpers/catalog";
+import { cleanupCatalogFixtures, createFollow, createGameFixture, createReviewFixtures, deleteProfileByHandle } from "./helpers/catalog";
 
 // 실제 Neon Auth·DB(dev 브랜치)를 쓴다. 이 파일이 만든 계정·게임·기록은 끝난 뒤 지운다.
 test.afterAll(async () => {
@@ -156,6 +156,19 @@ test("팔로우 → 수·목록 → 언팔로우", async ({ page }) => {
   });
 });
 
+test("비로그인이 뒤 페이지에서 팔로우를 누르면 로그인 뒤 그 페이지로 돌아온다", { annotation: { type: "no-auth-lock" } }, async ({ page }) => {
+  const target = await createTarget();
+  const follower = await createTarget();
+  await createFollow(follower.handle, target.handle);
+  const signIn = (path: string) => `/auth/sign-in?redirectTo=${encodeURIComponent(path)}`;
+  const link = main(page).getByRole("link", { name: `${follower.nickname} 팔로우` });
+
+  await page.goto(`/u/${target.handle}/followers?cursor=abc`);
+  await expect(link).toHaveAttribute("href", signIn(`/u/${target.handle}/followers?cursor=abc`));
+  await page.goto(`/search?tab=users&q=${follower.handle}&cursor=abc`);
+  await expect(link).toHaveAttribute("href", signIn(`/search?tab=users&q=${follower.handle}&cursor=abc`));
+});
+
 test("검색의 유저 탭에서 사람을 찾는다", { annotation: { type: "no-auth-lock" } }, async ({ page }) => {
   const target = await createTarget();
   await page.goto("/search?tab=users");
@@ -187,5 +200,15 @@ test("비로그인의 팔로잉 필터는 로그인으로 안내한다", { annot
   await expect(main(page).getByRole("link", { name: "로그인하기" })).toHaveAttribute(
     "href",
     `/auth/sign-in?redirectTo=${encodeURIComponent(`/games/${target.game.slug}?reviewFilter=following`)}`,
+  );
+});
+
+test("공개 리뷰가 없는 게임의 팔로잉 필터도 로그인으로 안내하고 정렬을 지킨다", { annotation: { type: "no-auth-lock" } }, async ({ page }) => {
+  const game = await createGameFixture();
+  await page.goto(`/games/${game.slug}?reviewFilter=following&reviewSort=recent`);
+  await expect(main(page)).toContainText("로그인하면 팔로우한 사람의 리뷰를 볼 수 있어요.");
+  await expect(main(page).getByRole("link", { name: "로그인하기" })).toHaveAttribute(
+    "href",
+    `/auth/sign-in?redirectTo=${encodeURIComponent(`/games/${game.slug}?reviewFilter=following&reviewSort=recent`)}`,
   );
 });

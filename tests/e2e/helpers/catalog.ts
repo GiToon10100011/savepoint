@@ -237,6 +237,13 @@ export async function cleanupCatalogFixtures() {
   }
 }
 
+/** 핸들로 찾은 두 사람 사이에 팔로우를 직접 만든다. */
+export async function createFollow(followerHandle: string, followeeHandle: string) {
+  await withAdmin((client) =>
+    client.query("insert into user_follows (follower_id, followee_id) select a.id, b.id from profiles a, profiles b where a.handle = $1 and b.handle = $2", [followerHandle, followeeHandle]),
+  );
+}
+
 /** 보고 있는 화면은 둔 채 상대가 탈퇴한 상황을 만든다. */
 export async function deleteProfileByHandle(handle: string) {
   await withAdmin((client) => client.query("delete from profiles where handle = $1", [handle]));
